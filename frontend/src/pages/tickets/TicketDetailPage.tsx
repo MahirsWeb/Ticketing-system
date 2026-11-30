@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { format } from 'date-fns';
 import { ticketsApi } from '../../api/tickets';
 import { ticketKeys, useTicket } from '../../api/ticketQueries';
@@ -16,11 +16,13 @@ import { CloseTicketForm } from './CloseTicketForm';
 import { TransferBranchForm } from './TransferBranchForm';
 import { TicketStatusActions } from './TicketStatusActions';
 import { TicketActivityFeed } from './TicketActivityFeed';
+import { EditTicketDialog } from './EditTicketDialog';
 import { TicketAssigneesPanel } from './TicketAssigneesPanel';
 import { WorkTimeEditor } from './WorkTimeEditor';
 import { ClientInfoPopover } from '../../components/ClientInfoPopover';
 import { KnowledgeBaseSearchPanel } from './KnowledgeBaseSearchPanel';
 import { ClientAiHelpPanel } from './ClientAiHelpPanel';
+import { messageOf } from '../../lib/messageOf';
 
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -46,6 +48,26 @@ export default function TicketDetailPage() {
   }
   const [confirmReopen, setConfirmReopen] = useState(false);
   const [reopening, setReopening] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const navigate = useNavigate();
+
+  async function handleDeleteConfirmed() {
+    if (!id) return;
+    setConfirmDelete(false);
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await ticketsApi.remove(id);
+      queryClient.removeQueries({ queryKey: ticketKeys.detail(id) });
+      navigate('/tickets', { replace: true });
+    } catch (err) {
+      setDeleteError(messageOf(err, t('detail_deleteFail')));
+      setDeleting(false);
+    }
+  }
 
   async function handleReopenConfirmed() {
     if (!id) return;
@@ -71,7 +93,8 @@ export default function TicketDetailPage() {
   const isStaff = user.role === 'Admin' || user.role === 'Employee';
   const canOpen = isStaff && ticket.status === 'New';
   const canClose = isStaff && ticket.status !== 'New' && ticket.status !== 'Closed';
-  const canReopen = isStaff && ticket.status === 'Closed';
+  // An administrator reopens any ticket; an employee only one they are on (the one it is assigned to, or help): the server says the same.
+  const canReopen = isStaff && ticket.status === 'Closed' && (user.role === 'Admin' || ticket.assignees.some((a) => a.userId === user.id));
   const canTransfer = isStaff && ticket.status !== 'New' && ticket.status !== 'Closed';
   const canSeeInternalNotes = user.role !== 'Client';
   const canReplyResponse = ticket.status !== 'Closed';
@@ -98,12 +121,21 @@ export default function TicketDetailPage() {
           ({ticket.companyName}) {t('detail_on')} {format(new Date(ticket.createdAt), 'dd.MM.yyyy HH:mm')}
         </p>
         {isStaff && (
-          <p className="mt-2">
+          <div className="mt-2 flex flex-wrap items-center gap-4">
             <Link to={`/tickets/${ticket.id}/card`} className="text-sm font-medium text-blue-700 hover:underline">
               {t('tk_open')}
             </Link>
-          </p>
+            <button type="button" onClick={() => setEditing(true)} className="text-sm font-medium text-blue-700 hover:underline">
+              {t('detail_edit')}
+            </button>
+            {user.role === 'Admin' && (
+              <button type="button" disabled={deleting} onClick={() => setConfirmDelete(true)} className="text-sm font-medium text-red-700 hover:underline disabled:opacity-50">
+                {t('detail_delete')}
+              </button>
+            )}
+          </div>
         )}
+        <ErrorText>{deleteError}</ErrorText>
         {isStaff && (
           <div className="mt-3">
             <TicketStatusActions key={`status-${ticket.id}`} ticket={ticket} onChanged={setTicket} />
@@ -186,10 +218,31 @@ export default function TicketDetailPage() {
           // Built from the ticket as it is when the reply ARRIVES, not as it was when the reply box was drawn: the agent may have
           // pressed "Start work" or changed the assignees in the meantime, and that must stay.
           onMessageAdded={(m) => setTicket((current) => (current && current.id === ticket.id ? { ...current, messages: [...current.messages, m] } : current))}
+          // The corrected text replaces the one that was there; the files of the entry stay (the answer to a correction does not carry them).
+          onMessageChanged={(m) =>
+            setTicket((current) =>
+              current && current.id === ticket.id
+                ? { ...current, messages: current.messages.map((x) => (x.id === m.id ? { ...m, attachments: x.attachments } : x)) }
+                : current
+            )
+          }
         />
       </Card>
 
       {canClose && <CloseTicketForm key={`close-${ticket.id}`} ticket={ticket} onClosed={setTicket} />}
+
+      {editing && <EditTicketDialog ticket={ticket} onSaved={setTicket} onClose={() => setEditing(false)} />}
+
+      {confirmDelete && (
+        <ConfirmDialog
+          title={t('detail_deleteTitle')}
+          message={t('detail_deleteMsg', { number: ticket.ticketNumber })}
+          confirmLabel={t('common_delete')}
+          danger
+          onConfirm={handleDeleteConfirmed}
+          onCancel={() => setConfirmDelete(false)}
+        />
+      )}
 
       {confirmReopen && (
         <ConfirmDialog

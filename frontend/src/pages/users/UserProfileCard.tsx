@@ -36,6 +36,9 @@ export function UserProfileCard({
     { label: t('common_email'), value: user.email },
     ...(user.role === 'Client' && user.phoneNumber ? [{ label: t('profile_phone'), value: user.phoneNumber }] : []),
     { label: orgLabel, value: orgValue },
+    ...(user.role !== 'Client' && (user.extraBranches?.length ?? 0) > 0
+      ? [{ label: t('detail_otherBranches'), value: user.extraBranches!.map((b) => [b.departmentName, b.subBranchName].filter(Boolean).join(' / ')).join(', ') }]
+      : []),
     { label: t('col_status'), value: <StatusPill active={user.isActive} /> },
     { label: t('profile_emailVerified'), value: user.emailConfirmed ? t('common_yes') : t('common_no') },
     { label: t('table_created'), value: format(new Date(user.createdAtUtc), 'dd.MM.yyyy') },

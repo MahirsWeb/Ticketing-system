@@ -289,7 +289,7 @@ public class ExportContentTests : IAsyncLifetime
     [SqlFact]
     public async Task Only_the_blocks_of_one_branch_are_given_when_one_branch_is_asked_for()
     {
-        var inA = await _world.Db(db => TicketWorkBlocks.ForUsersAsync(db, new[] { _world.EmpA1.Id }, June(1, 0), June(30, 23), _world.BranchA, DateTime.UtcNow));
+        var inA = await _world.Db(db => TicketWorkBlocks.ForUsersAsync(db, new[] { _world.EmpA1.Id }, June(1, 0), June(30, 23), new[] { _world.BranchA }, DateTime.UtcNow));
 
         Assert.Equal(new[] { "export X4", "export X1", "export Q" }, inA[_world.EmpA1.Id].Select(b => b.Title)); // not the ones on XB and XC, of branch B
     }

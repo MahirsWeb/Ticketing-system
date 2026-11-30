@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
 import clsx from 'clsx';
 import { useDepartments } from '../../api/lookupQueries';
-import { useEmployees } from '../../api/userQueries';
+import { useAssignable } from '../../api/userQueries';
+import { personName } from '../../lib/personName';
 import type { UserListItemDto } from '../../types';
 import { Card, ErrorText, Input, Select } from '../../components/ui';
 import { DateRangePicker } from '../../components/DateRangePicker';
@@ -18,7 +19,7 @@ export function TicketFilterBar({ filters, isAdmin, isEmployee }: { filters: Tic
   const isStaff = isAdmin || isEmployee;
   const { departmentId, assignedToUserId, mineOnly, activeTab, createdFrom, createdTo, searchText, setSearchText, update } = filters;
   const departments = useDepartments({ enabled: isAdmin });
-  const employees = useEmployees({ enabled: isStaff });
+  const employees = useAssignable({ enabled: isStaff });
 
   const employeesByBranch = useMemo(() => {
     const scoped = departmentId ? (employees.data ?? []).filter((e) => e.departmentId === departmentId) : (employees.data ?? []);
@@ -66,7 +67,7 @@ export function TicketFilterBar({ filters, isAdmin, isEmployee }: { filters: Tic
               <optgroup key={branchName} label={branchName}>
                 {group.map((e) => (
                   <option key={e.id} value={e.id}>
-                    {e.firstName} {e.lastName}
+                    {personName(e)}
                   </option>
                 ))}
               </optgroup>
@@ -74,7 +75,7 @@ export function TicketFilterBar({ filters, isAdmin, isEmployee }: { filters: Tic
           </Select>
         </div>
       )}
-      {isEmployee && activeTab !== 'new' && (
+      {isStaff && activeTab !== 'new' && (
         <button
           type="button"
           aria-pressed={mineOnly}

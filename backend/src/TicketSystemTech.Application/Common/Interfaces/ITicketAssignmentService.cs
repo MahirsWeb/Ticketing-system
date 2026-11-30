@@ -14,5 +14,5 @@ public interface ITicketAssignmentService
     /// </summary>
     /// <param name="reason">Plain text, e.g. "account deactivated"; it is HTML-encoded before it reaches the feed.</param>
     /// <returns>How many tickets were released.</returns>
-    Task<int> ReleaseLiveTicketsAsync(Guid userId, string reason, Guid? actorUserId, CancellationToken ct = default);
+    Task<int> ReleaseLiveTicketsAsync(Guid userId, string reason, Guid? actorUserId, IReadOnlyCollection<Guid>? onlyInBranches = null, CancellationToken ct = default);
 }

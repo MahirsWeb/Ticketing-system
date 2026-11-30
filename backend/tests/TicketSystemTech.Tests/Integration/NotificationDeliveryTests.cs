@@ -184,12 +184,13 @@ public class NotificationDeliveryTests : IAsyncLifetime
     public async Task Closing_a_ticket_tells_its_client_it_has_been_resolved_and_by_whom()
     {
         var ticket = await TicketAsync(TicketStatus.InProgress, _world.EmpA1);
+        await _world.LogWorkAsync(ticket.Id, _world.EmpA1);
 
         var closed = await _world.Post(_world.Admin, $"/api/tickets/{ticket.Id}/close", new { resolutionSummary = "Zamijenjen toner" });
 
         Assert.Equal(200, closed.Code);
         await AssertToldAsync(_world.CliX, ticket, NotificationType.TicketClosed, $"Ticket #{ticket.Number} has been resolved", $"Your ticket #{ticket.Number} has been resolved");
-        Assert.Contains($"{_world.Admin.Key} Tester", Assert.Single(await MailsAsync(_world.CliX)).HtmlBody);
+        Assert.Contains($"{_world.Admin.Key} Tester (Admin)", Assert.Single(await MailsAsync(_world.CliX)).HtmlBody); // an administrator is named as one
         await AssertNotToldAsync(_world.EmpA1, ticket);
     }
 
@@ -247,7 +248,7 @@ public class NotificationDeliveryTests : IAsyncLifetime
 
         var lines = await _world.Db(db => db.Notifications.AsNoTracking().Where(n => n.UserId == _world.EmpA1.Id && n.Message.Contains(title)).ToListAsync());
         var line = Assert.Single(lines);
-        Assert.Equal((NotificationType.TaskAssigned, $"{_world.Admin.Key} Tester assigned you a task: \"{title}\""), (line.Type, line.Message));
+        Assert.Equal((NotificationType.TaskAssigned, $"{_world.Admin.Key} Tester (Admin) assigned you a task: \"{title}\""), (line.Type, line.Message));
         Assert.Null(line.TicketId);
         Assert.Equal(new[] { "A task has been assigned to you" }, (await MailsAsync(_world.EmpA1)).Select(m => m.Subject));
 

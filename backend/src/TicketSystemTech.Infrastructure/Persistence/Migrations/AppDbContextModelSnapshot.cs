@@ -934,6 +934,12 @@ namespace TicketSystemTech.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
 
+                    b.Property<DateTime?>("EditedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("EditedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<Guid>("TicketId")
                         .HasColumnType("uniqueidentifier");
 
@@ -981,6 +987,26 @@ namespace TicketSystemTech.Infrastructure.Persistence.Migrations
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("UserId", "StartedAtUtc"), new[] { "EndedAtUtc", "TicketId" });
 
                     b.ToTable("TicketWorkSessions");
+                });
+
+            modelBuilder.Entity("TicketSystemTech.Domain.Entities.UserBranch", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("DepartmentId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("SubBranchId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("UserId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.HasIndex("SubBranchId");
+
+                    b.ToTable("UserBranches");
                 });
 
             modelBuilder.Entity("TicketSystemTech.Domain.Entities.WorkTask", b =>
@@ -1505,6 +1531,28 @@ namespace TicketSystemTech.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Ticket");
+                });
+
+            modelBuilder.Entity("TicketSystemTech.Domain.Entities.UserBranch", b =>
+                {
+                    b.HasOne("TicketSystemTech.Domain.Entities.Department", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("TicketSystemTech.Domain.Entities.SubBranch", null)
+                        .WithMany()
+                        .HasForeignKey("SubBranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("TicketSystemTech.Infrastructure.Identity.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Department");
                 });
 
             modelBuilder.Entity("TicketSystemTech.Domain.Entities.WorkTask", b =>

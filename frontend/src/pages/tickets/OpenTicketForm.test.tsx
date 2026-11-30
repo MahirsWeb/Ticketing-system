@@ -46,8 +46,8 @@ describe('the form that opens a ticket', () => {
 
   it('offers the people of the branch that is chosen now, whatever order the answers arrive in', async () => {
     const forA = deferred<never>();
-    vi.mocked(usersApi.list).mockImplementation((params?: { departmentId?: string }) =>
-      params?.departmentId === 'a' ? forA.promise : Promise.resolve([person('bea', 'Bea')])
+    vi.mocked(usersApi.list).mockImplementation((params?: { departmentId?: string; role?: string }) =>
+      params?.role === 'Admin' ? Promise.resolve([]) : params?.departmentId === 'a' ? forA.promise : Promise.resolve([person('bea', 'Bea')])
     );
     renderWithQuery(<OpenTicketForm ticket={ticket} onOpened={() => {}} />);
 
@@ -57,7 +57,8 @@ describe('the form that opens a ticket', () => {
     expect(await screen.findByRole('option', { name: 'Bea Tester' })).toBeInTheDocument();
 
     forA.resolve([person('ana', 'Ana')] as never); // the slower answer for A comes last
-    await waitFor(() => expect(usersApi.list).toHaveBeenCalledTimes(2));
+    // the employees of A and of B, and (for an administrator) the administrators, once
+    await waitFor(() => expect(usersApi.list).toHaveBeenCalledTimes(3));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     const everyOption = screen.getAllByRole('option').map((o) => o.textContent);
@@ -165,7 +166,7 @@ describe('the form that opens a ticket', () => {
       const onOpened = await ready();
       await user.selectOptions(screen.getByLabelText('Assign to'), 'bea');
       await user.selectOptions(screen.getByLabelText('Category (internal, staff only)'), 'cat');
-      fireEvent.change(screen.getByLabelText('Due date (optional)'), { target: { value: '2026-12-24' } });
+      fireEvent.change(screen.getByLabelText('Due date (optional)'), { target: { value: '24.12.2026' } });
 
       await user.click(screen.getByRole('button', { name: 'Open ticket' }));
 

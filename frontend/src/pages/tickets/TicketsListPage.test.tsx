@@ -167,6 +167,7 @@ describe('the tickets list', () => {
       page: 2,
       pageSize: 20,
       status: 'Closed',
+      dateBy: 'closed', // the period of a list of closed tickets is of the day they were closed
       answeredOnly: false,
       departmentId: 'd1',
       assignedToUserId: 'e1',
@@ -270,6 +271,103 @@ describe('the tickets list', () => {
     });
   });
 
+  describe('the closed tickets', () => {
+    const TODAY = new Date(2026, 10, 30, 14, 20);
+    const startOfToday = new Date(2026, 10, 30, 0, 0, 0, 0).toISOString();
+    const endOfToday = new Date(2026, 10, 30, 23, 59, 59, 999).toISOString();
+
+    it('are opened at today when the group is chosen: the period goes into the address, and it is the period of the day they were closed', async () => {
+      vi.setSystemTime(TODAY);
+      const user = newUser();
+      renderPage();
+
+      await user.click(screen.getByRole('tab', { name: 'Closed' }));
+
+      expect(addressParams().get('status')).toBe('Closed');
+      expect(addressParams().get('from')).toBe(startOfToday);
+      expect(addressParams().get('to')).toBe(endOfToday);
+      await waitFor(() => expect(lastAsked()).toMatchObject({ status: 'Closed', dateBy: 'closed', createdFrom: startOfToday, createdTo: endOfToday }));
+    });
+
+    it('can be seen from every day: clearing the period leaves it cleared, it is not put back', async () => {
+      vi.setSystemTime(TODAY);
+      const user = newUser();
+      renderPage();
+      await user.click(screen.getByRole('tab', { name: 'Closed' }));
+
+      await user.click(screen.getByRole('button', { name: 'clear the dates' }));
+
+      expect(addressParams().has('from')).toBe(false);
+      expect(addressParams().has('to')).toBe(false);
+      await waitFor(() => expect(lastAsked().createdFrom).toBeUndefined());
+      expect(lastAsked()).toMatchObject({ status: 'Closed', dateBy: 'closed' });
+    });
+
+    it('take the period off when another group is chosen, because for the other groups the same dates would mean the day the ticket was made', async () => {
+      vi.setSystemTime(TODAY);
+      const user = newUser();
+      renderPage();
+      await user.click(screen.getByRole('tab', { name: 'Closed' }));
+
+      await user.click(screen.getByRole('tab', { name: 'Opened' }));
+
+      expect(addressParams().has('from')).toBe(false);
+      expect(addressParams().has('to')).toBe(false);
+      await waitFor(() => expect(lastAsked().dateBy).toBeUndefined());
+    });
+
+    it('keep the period when the move is between groups that are not closed', async () => {
+      const user = newUser();
+      renderPage('/tickets?status=New&from=2026-03-10T00:00:00.000Z&to=2026-03-20T23:59:59.999Z');
+
+      await user.click(screen.getByRole('tab', { name: 'Opened' }));
+
+      expect(addressParams().get('from')).toBe('2026-03-10T00:00:00.000Z');
+      expect(addressParams().get('to')).toBe('2026-03-20T23:59:59.999Z');
+    });
+
+    it('show the day they were closed instead of the day they were made, and can be sorted by it', async () => {
+      list.mockResolvedValue(page([ticket('100001', 'Printer', { status: 'Closed', createdAt: new Date(2026, 0, 5, 9, 0).toISOString(), closedAtUtc: new Date(2026, 10, 27, 16, 45).toISOString() })]));
+      const user = newUser();
+      renderPage('/tickets?status=Closed');
+      await screen.findByText('Printer');
+
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['#', 'Title', 'Closed', 'Client', 'Company', 'Priority', 'Assigned to']);
+      expect(screen.getByText('27.11.2026 16:45')).toBeInTheDocument();
+      expect(screen.queryByText('05.01.2026 09:00')).not.toBeInTheDocument();
+      await user.click(within(screen.getByRole('columnheader', { name: /Closed/ })).getByRole('button'));
+      expect(addressParams().get('sort')).toBe('closedAt');
+    });
+
+    it('show the day they were made in every other group', async () => {
+      list.mockResolvedValue(page([ticket('100001', 'Printer', { closedAtUtc: new Date(2026, 10, 27, 16, 45).toISOString() })]));
+      renderPage();
+      await screen.findByText('Printer');
+
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('Created');
+      expect(screen.getByText('05.01.2026 00:00')).toBeInTheDocument();
+    });
+  });
+
+  describe('the company column', () => {
+    it('says which company the ticket is of, for staff', async () => {
+      list.mockResolvedValue(page([ticket('100001', 'Printer', { companyName: 'Žitoprerada Šamac' })]));
+      renderPage();
+
+      expect(await screen.findByText('Žitoprerada Šamac')).toBeInTheDocument();
+    });
+
+    it('is not shown to a client, who has one company', async () => {
+      as('Client');
+      list.mockResolvedValue(page([ticket('100001', 'Printer', { companyName: 'Žitoprerada Šamac' })]));
+      renderPage();
+      await screen.findByText('Printer');
+
+      expect(screen.queryByText('Žitoprerada Šamac')).not.toBeInTheDocument();
+      expect(screen.queryByRole('columnheader', { name: 'Company' })).not.toBeInTheDocument();
+    });
+  });
+
   describe('what each kind of person sees', () => {
     it('shows a client "My Tickets", a way to submit one, and neither the client nor the priority of a ticket', async () => {
       as('Client');
@@ -294,14 +392,14 @@ describe('the tickets list', () => {
       expect(screen.getByRole('heading', { name: 'Tickets' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'New ticket' })).toHaveAttribute('href', '/tickets/new-on-behalf');
       expect(screen.queryByRole('link', { name: 'Submit a ticket' })).not.toBeInTheDocument();
-      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['#', 'Title', 'Created', 'Client', 'Priority', 'Assigned to']);
+      expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['#', 'Title', 'Created', 'Client', 'Company', 'Priority', 'Assigned to']);
       expect(screen.getByLabelText('Assigned employee')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Assigned to me' })).toBeInTheDocument();
       expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument();
       expect(lookupsApi.departments).not.toHaveBeenCalled();
     });
 
-    it('shows an administrator the branches and the "assigned to" filter, but not "Assigned to me"', async () => {
+    it('shows an administrator the branches, the "assigned to" filter and "Assigned to me": an administrator can be on a ticket as well', async () => {
       as('Admin');
       list.mockResolvedValue(page([ticket('100001', 'Printer')]));
       renderPage();
@@ -310,7 +408,7 @@ describe('the tickets list', () => {
       expect(await screen.findByRole('option', { name: 'Branch A' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'New ticket' })).toBeInTheDocument();
       expect(screen.getByLabelText('Assigned employee')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Assigned to me' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Assigned to me' })).toBeInTheDocument();
     });
   });
 
@@ -520,20 +618,20 @@ describe('the tickets list', () => {
       await screen.findByRole('table');
 
       const chosen: (string | null)[] = [];
-      for (const name of ['#', 'Title', 'Created', 'Priority']) {
+      for (const name of ['#', 'Title', 'Created', 'Client', 'Company', 'Priority', 'Assigned to']) {
         await user.click(within(screen.getByRole('columnheader', { name: new RegExp(`^${name === '#' ? '#' : name}`) })).getByRole('button'));
         chosen.push(addressParams().get('sort'));
       }
 
-      expect(chosen).toEqual(['ticketNumber', 'title', 'createdAt', 'priority']);
+      expect(chosen).toEqual(['ticketNumber', 'title', 'createdAt', 'client', 'company', 'priority', 'assigned']);
     });
 
-    it('can sort by number, title, created and (for staff) priority, and by nothing else', async () => {
+    it('can sort by every column: number, title, created, and (for staff) the client, the company and the priority, and who has it', async () => {
       renderPage();
       await screen.findByRole('table');
 
       const sortable = screen.getAllByRole('columnheader').filter((h) => within(h).queryByRole('button'));
-      expect(sortable.map((h) => h.textContent)).toEqual(['#', 'Title', 'Created', 'Priority']);
+      expect(sortable.map((h) => h.textContent)).toEqual(['#', 'Title', 'Created', 'Client', 'Company', 'Priority', 'Assigned to']);
     });
 
     it('does not offer sorting by priority to a client, who does not see it', async () => {
@@ -542,7 +640,7 @@ describe('the tickets list', () => {
       await screen.findByRole('table');
 
       const sortable = screen.getAllByRole('columnheader').filter((h) => within(h).queryByRole('button'));
-      expect(sortable.map((h) => h.textContent)).toEqual(['#', 'Title', 'Created']);
+      expect(sortable.map((h) => h.textContent)).toEqual(['#', 'Title', 'Created', 'Assigned to']);
     });
   });
 
@@ -627,7 +725,7 @@ describe('the tickets list', () => {
       renderPage();
 
       const cell = (await screen.findByText('No tickets found.')).closest('td')!;
-      expect(cell).toHaveAttribute('colspan', '6');
+      expect(cell).toHaveAttribute('colspan', '7');
     });
 
     it('say it across the narrower table of a client too', async () => {
@@ -761,12 +859,12 @@ describe('the tickets list', () => {
       expect(await screen.findByText('No tickets found.')).toBeInTheDocument();
     });
 
-    it('does not filter by "mine" for an administrator or a client, who have no such button and could not take it off again', async () => {
+    it('filters by "mine" for an administrator, who can be on a ticket and has the button, but not for a client, who has no such button and could not take it off again', async () => {
       as('Admin');
       const admin = renderPage('/tickets?mine=1');
       await waitFor(() => expect(list).toHaveBeenCalled());
-      expect(lastAsked().assignedToUserId).toBeUndefined();
-      expect(screen.getByLabelText('Assigned employee')).toBeInTheDocument();
+      expect(lastAsked().assignedToUserId).toBe('u1');
+      expect(screen.getByRole('button', { name: 'Assigned to me' })).toHaveAttribute('aria-pressed', 'true');
       admin.unmount();
 
       as('Client');

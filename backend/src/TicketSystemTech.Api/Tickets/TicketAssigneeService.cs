@@ -19,9 +19,11 @@ namespace TicketSystemTech.Api.Tickets;
 /// <summary>Who is on a ticket. The first person added becomes the one it is "assigned to"; everybody after is help.</summary>
 public interface ITicketAssigneeService
 {
-    /// <summary>Adds a co-assignee — e.g. a second person who helped resolve a different part of the same ticket.</summary>
+    /// <summary>Adds a co-assignee — e.g. a second person who helped resolve a different part of the same ticket. An administrator may, and the person the ticket
+    /// is assigned to may; a ticket nobody is on may be given its first person by any staff who can reach it.</summary>
     Task<Outcome<TicketDetailDto>> AddAsync(Guid id, Guid userId);
 
+    /// <summary>Takes a person off the ticket. Administrator only.</summary>
     Task<Outcome<TicketDetailDto>> RemoveAsync(Guid id, Guid userId);
 }
 
@@ -52,10 +54,12 @@ public sealed class TicketAssigneeService : ITicketAssigneeService
         if (!TicketAccess.CanAccess(ticket, _currentUser)) return Outcome<TicketDetailDto>.Forbidden();
         if (ticket.Status is TicketStatus.New or TicketStatus.Closed)
             return Outcome<TicketDetailDto>.Invalid("The ticket must be open to change its assignees.");
+        var assignedTo = await _queries.PrimaryAssigneeIdAsync(id);
+        if (assignedTo is not null && _currentUser.Role != UserRole.Admin && assignedTo != _currentUser.UserId) return Outcome<TicketDetailDto>.Forbidden();
 
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId && u.Role == UserRole.Employee && u.IsActive);
+        var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId && (u.Role == UserRole.Employee || u.Role == UserRole.Admin) && u.IsActive);
         if (user is null) return Outcome<TicketDetailDto>.Invalid(TicketAssignment.NotAnAgent);
-        var assigneeError = TicketAssignment.Check(user.DepartmentId, user.SubBranchId, ticket.DepartmentId, ticket.SubBranchId);
+        var assigneeError = await _db.WhyNotAssignableAsync(user, ticket.DepartmentId, ticket.SubBranchId);
         if (assigneeError is not null) return Outcome<TicketDetailDto>.Invalid(assigneeError);
 
         var alreadyAssigned = await _db.TicketAssignees.AnyAsync(a => a.TicketId == id && a.UserId == userId);
@@ -101,6 +105,7 @@ public sealed class TicketAssigneeService : ITicketAssigneeService
 
     public async Task<Outcome<TicketDetailDto>> RemoveAsync(Guid id, Guid userId)
     {
+        if (_currentUser.Role != UserRole.Admin) return Outcome<TicketDetailDto>.Forbidden();
         var ticket = await _db.Tickets.FirstOrDefaultAsync(t => t.Id == id);
         if (ticket is null) return Outcome<TicketDetailDto>.NotFound();
         if (!TicketAccess.CanAccess(ticket, _currentUser)) return Outcome<TicketDetailDto>.Forbidden();

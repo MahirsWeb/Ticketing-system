@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { ticketsApi } from '../../api/tickets';
 import { emailIntegrationApi, type EmailPrefillDto } from '../../api/emailIntegration';
 import { useSubBranches } from '../../api/lookupQueries';
-import { useEmployees } from '../../api/userQueries';
+import { useAssignable } from '../../api/userQueries';
+import { branchIdsOf, subBranchIn } from '../../lib/personName';
 import { useAuthStore } from '../../store/authStore';
 import { newIdempotencyKey } from '../../lib/idempotency';
 import { isBlankHtml } from '../../lib/htmlText';
@@ -60,7 +61,7 @@ export function useOnBehalfTicket({
   const lists = useTicketLists({ isAdmin, departmentId, onTopic: setHelpTopicId, onSla: setSlaPlanId, onDepartment: setDepartmentId });
 
   // Full employee roster (not branch-filtered) so picking an assignee can drive the branch selection, not just the other way around.
-  const employees = useEmployees();
+  const employees = useAssignable();
   const allEmployees = employees.data ?? NO_ITEMS;
 
   // The sub-branches are asked for per branch, so an answer for a branch that is no longer the chosen one is never shown. When the branch changes,
@@ -74,8 +75,9 @@ export function useOnBehalfTicket({
       return;
     }
     const assignee = allEmployees.find((e) => e.id === assignedToUserId);
-    if (assignee?.departmentId === departmentId && assignee.subBranchId && loadedSubBranches.some((s) => s.id === assignee.subBranchId)) {
-      setSubBranchId(assignee.subBranchId);
+    const theirSub = assignee ? subBranchIn(assignee, departmentId) : null;
+    if (assignee && branchIdsOf(assignee).includes(departmentId) && theirSub && loadedSubBranches.some((s) => s.id === theirSub)) {
+      setSubBranchId(theirSub);
     } else {
       setSubBranchId('');
     }
@@ -87,23 +89,29 @@ export function useOnBehalfTicket({
     setAssignedToUserId(userId);
     if (!isAdmin) return;
     const employee = allEmployees.find((e) => e.id === userId);
-    if (employee?.departmentId && employee.departmentId !== departmentId) setDepartmentId(employee.departmentId);
+    // The branch of the person is adopted, unless they work in the one chosen already (a person who works in several keeps it).
+    const theirs = employee ? branchIdsOf(employee) : [];
+    if (theirs.length > 0 && !theirs.includes(departmentId)) setDepartmentId(theirs[0]);
   }
 
   /** Changing the branch lets go of the assignee only if they are not in the new branch: picking the branch they are in keeps them. */
   function changeDepartment(newDepartmentId: string) {
     setDepartmentId(newDepartmentId);
     const assignee = allEmployees.find((e) => e.id === assignedToUserId);
-    if (assignee && assignee.departmentId !== newDepartmentId) setAssignedToUserId('');
+    // An administrator belongs to no branch and can be put on a ticket of any: they are kept whatever branch is chosen.
+    if (assignee && assignee.role !== 'Admin' && !branchIdsOf(assignee).includes(newDepartmentId)) setAssignedToUserId('');
   }
 
   // Admin can assign across any branch; non-admin staff only within their own fixed branch.
-  const assignableEmployees = isAdmin ? allEmployees : allEmployees.filter((e) => e.departmentId === user?.departmentId);
+  // An employee may work in several branches: the ones they open tickets into are those they work in. Each person is listed under every branch of theirs.
+  const myBranchIds = isAdmin ? [] : branchIdsOf(user ?? { departmentId: null });
+  const assignableEmployees = isAdmin ? allEmployees : allEmployees.filter((e) => e.role !== 'Admin' && branchIdsOf(e).some((b) => myBranchIds.includes(b)));
   const employeesByDepartment = new Map<string, UserListItemDto[]>();
   for (const emp of assignableEmployees) {
-    const key = emp.departmentId ?? '';
-    if (!employeesByDepartment.has(key)) employeesByDepartment.set(key, []);
-    employeesByDepartment.get(key)!.push(emp);
+    for (const key of emp.role === 'Admin' || branchIdsOf(emp).length === 0 ? [''] : branchIdsOf(emp)) {
+      if (!employeesByDepartment.has(key)) employeesByDepartment.set(key, []);
+      employeesByDepartment.get(key)!.push(emp);
+    }
   }
 
   async function submit(e: React.FormEvent) {
@@ -173,6 +181,8 @@ export function useOnBehalfTicket({
     isDirty,
     isAdmin,
     ownBranchName: user?.departmentName ?? null,
+    /** The branches a member of staff (not an administrator) can open the ticket into: those they work in; one is not a choice. */
+    branchChoices: lists.departments.filter((d) => myBranchIds.includes(d.id)),
     lists,
     staffFailed: employees.isError,
     employeesByDepartment,

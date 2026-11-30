@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { workTasksApi } from '../../api/workTasks';
-import { useEmployees } from '../../api/userQueries';
+import { useAssignable } from '../../api/userQueries';
+import { personName } from '../../lib/personName';
 import { messageOf } from '../../lib/messageOf';
 import type { WorkTaskDetailDto } from '../../types';
 import { Button, ErrorText, Select } from '../../components/ui';
+import { DateTimeInput } from '../../components/DateTimeInput';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 function toLocalInputValue(iso: string | null) {
@@ -29,9 +31,9 @@ export function TaskDetailPanel({
 }) {
   const { t } = useLanguage();
   // The colleagues of the branch the task is in, except the one who has it.
-  const colleagues = useEmployees({ departmentId: task.departmentId, enabled: canManage });
+  const colleagues = useAssignable({ departmentId: task.departmentId, enabled: canManage });
   const candidates = useMemo(
-    () => (colleagues.data ?? []).filter((u) => u.id !== task.assignedToUserId).map((u) => ({ id: u.id, name: `${u.firstName} ${u.lastName}` })),
+    () => (colleagues.data ?? []).filter((u) => u.id !== task.assignedToUserId).map((u) => ({ id: u.id, name: personName(u) })),
     [colleagues.data, task.assignedToUserId]
   );
   const [reassignTo, setReassignTo] = useState('');
@@ -120,19 +122,9 @@ export function TaskDetailPanel({
           <div className="md:col-span-2">
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">{t('task_sessionRange')}</div>
             <div className="mt-1 flex flex-wrap items-center gap-2">
-              <input
-                type="datetime-local"
-                value={started}
-                onChange={(e) => setStarted(e.target.value)}
-                className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-              />
+              <DateTimeInput label={t('worktime_startedDate')} timeLabel={t('worktime_startedTime')} value={started} onChange={setStarted} />
               <span className="text-slate-600">→</span>
-              <input
-                type="datetime-local"
-                value={ended}
-                onChange={(e) => setEnded(e.target.value)}
-                className="rounded-md border border-slate-300 px-2 py-1 text-xs"
-              />
+              <DateTimeInput label={t('worktime_endedDate')} timeLabel={t('worktime_endedTime')} value={ended} onChange={setEnded} />
               <Button
                 type="button"
                 variant="secondary"
@@ -164,7 +156,7 @@ export function TaskDetailPanel({
             {task.sessions.map((s) => (
               <li key={s.id}>
                 <span className="font-medium text-slate-800">{s.userName}</span> — {format(new Date(s.startedAtUtc), 'dd.MM.yyyy HH:mm')} →{' '}
-                {s.endedAtUtc ? format(new Date(s.endedAtUtc), 'HH:mm') : 'running'}
+                {s.endedAtUtc ? format(new Date(s.endedAtUtc), 'HH:mm') : t('worktime_running')}
               </li>
             ))}
           </ul>

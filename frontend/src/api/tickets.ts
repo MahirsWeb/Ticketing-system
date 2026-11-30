@@ -8,6 +8,7 @@ import type {
   TicketCountsDto,
   TicketDetailDto,
   TicketListItem,
+  TicketMessageDto,
   TicketPriority,
   TicketSource,
 } from '../types';
@@ -24,6 +25,8 @@ export interface TicketListParams {
   sortDir?: 'asc' | 'desc';
   createdFrom?: string;
   createdTo?: string;
+  /** Which date the period is of: the day the tickets were made (the default) or, for a list of closed tickets, the day they were closed. */
+  dateBy?: 'closed';
   answeredOnly?: boolean;
   page?: number;
   pageSize?: number;
@@ -113,14 +116,28 @@ export const ticketsApi = {
   removeAssignee: (id: string, userId: string) =>
     refreshed(apiClient.delete<TicketDetailDto>(`/api/tickets/${id}/assignees/${userId}`).then((r) => r.data)),
 
-  addWorkSession: (id: string, startedAtUtc: string, endedAtUtc: string | null) =>
-    refreshed(apiClient.post<TicketDetailDto>(`/api/tickets/${id}/work-sessions`, { startedAtUtc, endedAtUtc }).then((r) => r.data)),
+  /** `userId` is whose time it is: left out, it is the sender's own. An administrator names the person (somebody on the ticket) whose time they enter. */
+  addWorkSession: (id: string, startedAtUtc: string, endedAtUtc: string | null, userId?: string) =>
+    refreshed(apiClient.post<TicketDetailDto>(`/api/tickets/${id}/work-sessions`, { startedAtUtc, endedAtUtc, userId }).then((r) => r.data)),
 
   updateWorkSession: (id: string, sessionId: string, startedAtUtc: string, endedAtUtc: string | null) =>
     refreshed(apiClient.put<TicketDetailDto>(`/api/tickets/${id}/work-sessions/${sessionId}`, { startedAtUtc, endedAtUtc }).then((r) => r.data)),
 
   deleteWorkSession: (id: string, sessionId: string) =>
     refreshed(apiClient.delete<TicketDetailDto>(`/api/tickets/${id}/work-sessions/${sessionId}`).then((r) => r.data)),
+
+  /** Corrects a ticket (staff). The fields after the title and the description are changed only when they are given. */
+  update: (
+    id: string,
+    payload: { title: string; description: string; priority?: TicketPriority; dueDateUtc?: string | null; helpTopicId?: string; categoryId?: string }
+  ) => refreshed(apiClient.put<TicketDetailDto>(`/api/tickets/${id}`, payload).then((r) => r.data)),
+
+  /** Removes a ticket for good (administrator). */
+  remove: (id: string) => refreshed(apiClient.delete(`/api/tickets/${id}`).then(() => undefined)),
+
+  /** Corrects a reply or a note written by staff (its author, or an administrator). */
+  editMessage: (id: string, messageId: string, bodyHtml: string) =>
+    apiClient.put<TicketMessageDto>(`/api/tickets/${id}/messages/${messageId}`, { bodyHtml }).then((r) => r.data),
 
   addMessage: (id: string, type: MessageType, bodyHtml: string, idempotencyKey?: string) =>
     refreshed(apiClient.post(`/api/tickets/${id}/messages`, { type, bodyHtml }, idempotencyHeaders(idempotencyKey)).then((r) => r.data)),

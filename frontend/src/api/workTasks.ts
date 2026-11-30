@@ -30,9 +30,10 @@ function changed(request: Promise<WorkTaskDetailDto>): Promise<WorkTaskDetailDto
 }
 
 export const workTasksApi = {
-  create: (title: string, description: string, assignedToUserId: string) =>
+  /** `departmentId` is the branch of the task: only said when it goes to an administrator, who belongs to none. */
+  create: (title: string, description: string, assignedToUserId: string, departmentId?: string) =>
     apiClient
-      .post<WorkTaskDetailDto>('/api/work-tasks', { title, description, assignedToUserId })
+      .post<WorkTaskDetailDto>('/api/work-tasks', { title, description, assignedToUserId, departmentId })
       .then((r) => {
         void queryClient.invalidateQueries({ queryKey: taskKeys.lists });
         return r.data;

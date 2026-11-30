@@ -14,11 +14,12 @@ using static TicketSystemTech.Api.Tickets.TicketHelpers;
 
 namespace TicketSystemTech.Api.Tickets;
 
-// A ticket can have any number of sessions (the morning and the afternoon are two). They are the work of the person the
-// ticket is assigned to; people added as extra help are listed on the ticket but log no time of their own.
+// A ticket can have any number of sessions (the morning and the afternoon are two). Everybody who is on the ticket (the person it is
+// assigned to and the people added as help) logs their own time on it, and may change it. An administrator may log and change the time of
+// anybody on it. Two people may work the ticket at the same moment; one person works one thing at a time.
 public interface ITicketWorkSessionService
 {
-    /// <summary>Logs a stretch of work on the ticket, for the person it is assigned to.</summary>
+    /// <summary>Logs a stretch of work on the ticket: the sender's own if they are on it; an administrator may log it for anybody who is.</summary>
     Task<Outcome<TicketDetailDto>> AddAsync(Guid id, WorkSessionRequest request);
 
     /// <summary>Changes the times of a session. It stays with the person who did the work, whoever the ticket belongs to now.</summary>
@@ -48,17 +49,26 @@ public sealed class TicketWorkSessionService : ITicketWorkSessionService
         var ticket = await _db.Tickets.FirstOrDefaultAsync(t => t.Id == id);
         if (ticket is null) return Outcome<TicketDetailDto>.NotFound();
         if (!TicketAccess.CanAccess(ticket, _currentUser)) return Outcome<TicketDetailDto>.Forbidden();
-        var primaryId = await _queries.PrimaryAssigneeIdAsync(id);
-        if (primaryId is null)
+        var onTicket = await _db.TicketAssignees.AsNoTracking().Where(a => a.TicketId == id).ToListAsync();
+        if (onTicket.Count == 0)
             return Outcome<TicketDetailDto>.Invalid("Assign the ticket to somebody before logging work time on it.");
+
+        // Whose time it is: who was named; else the sender's own, if they are on the ticket; else (an administrator who is not on it) the person it is assigned to.
+        var me = _currentUser.UserId!.Value;
+        var workerId = request.UserId
+            ?? (onTicket.Any(a => a.UserId == me) ? me : (onTicket.FirstOrDefault(a => a.IsPrimary) ?? onTicket[0]).UserId);
+        // Everybody logs their own time; only an administrator logs it for somebody else (and only for somebody who is on the ticket).
+        if (workerId != me && _currentUser.Role != UserRole.Admin) return Outcome<TicketDetailDto>.Forbidden();
+        if (onTicket.All(a => a.UserId != workerId))
+            return Outcome<TicketDetailDto>.Invalid("Work time can only be logged for a person who is on the ticket.");
 
         var started = AsUtc(request.StartedAtUtc!.Value);
         var ended = request.EndedAtUtc.HasValue ? AsUtc(request.EndedAtUtc.Value) : (DateTime?)null;
-        var error = WorkSessionRules.Validate(started, ended, UtcNow, await OtherSessionsAsync(id, null))
-            ?? WorkSessionRules.ValidateAgainstOtherWork(started, ended, await _db.OtherWorkOfAsync(primaryId.Value, id, null));
+        var error = WorkSessionRules.Validate(started, ended, UtcNow, await OtherSessionsAsync(id, null, workerId))
+            ?? WorkSessionRules.ValidateAgainstOtherWork(started, ended, await _db.OtherWorkOfAsync(workerId, id, null));
         if (error is not null) return Outcome<TicketDetailDto>.Invalid(error);
 
-        var session = new TicketWorkSession { TicketId = id, UserId = primaryId.Value, StartedAtUtc = started, EndedAtUtc = ended };
+        var session = new TicketWorkSession { TicketId = id, UserId = workerId, StartedAtUtc = started, EndedAtUtc = ended };
         _db.TicketWorkSessions.Add(session);
         AuditWorkSession("WorkSessionAdded", id, session);
         await _db.SaveChangesAsync();
@@ -78,7 +88,7 @@ public sealed class TicketWorkSessionService : ITicketWorkSessionService
 
         var started = AsUtc(request.StartedAtUtc!.Value);
         var ended = request.EndedAtUtc.HasValue ? AsUtc(request.EndedAtUtc.Value) : (DateTime?)null;
-        var error = WorkSessionRules.Validate(started, ended, UtcNow, await OtherSessionsAsync(id, sessionId))
+        var error = WorkSessionRules.Validate(started, ended, UtcNow, await OtherSessionsAsync(id, sessionId, session.UserId))
             ?? WorkSessionRules.ValidateAgainstOtherWork(started, ended, await _db.OtherWorkOfAsync(session.UserId, id, null));
         if (error is not null) return Outcome<TicketDetailDto>.Invalid(error);
 
@@ -108,17 +118,15 @@ public sealed class TicketWorkSessionService : ITicketWorkSessionService
         return Outcome<TicketDetailDto>.Ok(await _queries.BuildDetailAsync(id));
     }
 
-    /// <summary>The time somebody logged is theirs: they may change it, an Admin may, and so may the person the ticket is assigned to now
-    /// (who answers for it). A colleague who merely has access to the ticket may not.</summary>
-    private async Task<bool> MayChangeSessionAsync(TicketWorkSession session)
-    {
-        if (_currentUser.Role == UserRole.Admin || session.UserId == _currentUser.UserId) return true;
-        return _currentUser.UserId.HasValue && await _queries.PrimaryAssigneeIdAsync(session.TicketId) == _currentUser.UserId;
-    }
+    /// <summary>The time somebody logged is theirs: they may change it, and an Admin may. The person the ticket is assigned to changes their own time and
+    /// nobody else's, and so does everybody added as help; a colleague who merely has access to the ticket may change none.</summary>
+    private Task<bool> MayChangeSessionAsync(TicketWorkSession session) =>
+        Task.FromResult(_currentUser.Role == UserRole.Admin || session.UserId == _currentUser.UserId);
 
-    private async Task<List<WorkSessionRules.Span>> OtherSessionsAsync(Guid ticketId, Guid? exceptSessionId) =>
+    /// <summary>The other sessions of ONE person on the ticket: two people may work on it at the same time, the same person may not work it twice at once.</summary>
+    private async Task<List<WorkSessionRules.Span>> OtherSessionsAsync(Guid ticketId, Guid? exceptSessionId, Guid workerId) =>
         await _db.TicketWorkSessions.AsNoTracking()
-            .Where(s => s.TicketId == ticketId && s.Id != exceptSessionId)
+            .Where(s => s.TicketId == ticketId && s.UserId == workerId && s.Id != exceptSessionId)
             .Select(s => new WorkSessionRules.Span(s.Id, s.StartedAtUtc, s.EndedAtUtc))
             .ToListAsync();
 

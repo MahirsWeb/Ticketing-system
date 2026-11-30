@@ -3,6 +3,7 @@ import { format } from 'date-fns';
 import { useBranchGantt, useGantt } from '../../api/reportQueries';
 import { Button, Card, ErrorText, Select } from '../../components/ui';
 import { GanttChart } from '../../components/GanttChart';
+import { DateInput } from '../../components/DateInput';
 import { PersonOptions } from './PersonOptions';
 import type { EmployeeGroups } from './employeeGroups';
 import { useLanguage } from '../../i18n/LanguageContext';
@@ -84,13 +85,7 @@ export function DailyTimeline({
               </Select>
             </div>
           )}
-          <input
-            type="date"
-            aria-label={t('dash_dayAria')}
-            value={day}
-            onChange={(e) => e.target.value && setDate(new Date(`${e.target.value}T00:00:00`))}
-            className="rounded-md border border-slate-300 px-3 py-2 text-sm"
-          />
+          <DateInput label={t('dash_dayAria')} value={day} onChange={(v) => v && setDate(new Date(`${v}T00:00:00`))} />
           <Button variant="secondary" onClick={() => setDate(new Date())}>
             {t('common_today')}
           </Button>

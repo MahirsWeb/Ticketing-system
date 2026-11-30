@@ -978,7 +978,8 @@ public class IntegrationApiTests
         {
             Assert.Equal(200, (await _world.Post(_world.EmpA1, $"/api/tickets/{id}/status", new { status = "Resolved" })).Code);
             Assert.Equal(200, (await _world.Post(_world.EmpA1, $"/api/tickets/{id}/assignees", new { userId = _world.EmpA2.Id })).Code);
-            Assert.Equal(200, (await _world.Send(_world.EmpA1, HttpMethod.Delete, $"/api/tickets/{id}/assignees/{_world.EmpA2.Id}")).Code);
+            Assert.Equal(200, (await _world.Send(_world.Admin, HttpMethod.Delete, $"/api/tickets/{id}/assignees/{_world.EmpA2.Id}")).Code); // only an administrator takes somebody off
+            await _world.LogWorkAsync(id, _world.EmpA1);
             Assert.Equal(200, (await _world.Post(_world.EmpA1, $"/api/tickets/{id}/close", new { resolutionSummary = "done" })).Code);
             Assert.Equal(200, (await _world.Post(_world.EmpA1, $"/api/tickets/{id}/reopen")).Code);
 

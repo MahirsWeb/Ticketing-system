@@ -4,6 +4,7 @@ using TicketSystemTech.Domain.Entities;
 using TicketSystemTech.Domain.Enums;
 using TicketSystemTech.Infrastructure.Identity;
 using TicketSystemTech.Infrastructure.Persistence;
+using TicketSystemTech.Infrastructure.Services;
 
 namespace TicketSystemTech.Api.WorkTasks;
 
@@ -22,11 +23,13 @@ public static class WorkTaskHandBack
     /// ended separately (<see cref="WorkSessionExtensions.EndRunningTaskSessionsAsync"/>).
     /// </summary>
     public static async Task<IReadOnlyList<TaskAssignedEvent>> HandBackOpenTasksAsync(
-        this AppDbContext db, INotifier notifier, Guid personId, Guid? actingUserId, string reason, CancellationToken ct = default)
+        this AppDbContext db, INotifier notifier, Guid personId, Guid? actingUserId, string reason, IReadOnlyCollection<Guid>? onlyBranches = null,
+        CancellationToken ct = default)
     {
         if (actingUserId is not { } by) return Array.Empty<TaskAssignedEvent>(); // always somebody in a request; a task is never handed back by nobody
+        var branches = onlyBranches?.ToList();
         var tasks = await db.WorkTasks
-            .Where(t => t.AssignedToUserId == personId && t.Status != WorkTaskStatus.Done)
+            .Where(t => t.AssignedToUserId == personId && t.Status != WorkTaskStatus.Done && (branches == null || branches.Contains(t.DepartmentId)))
             .ToListAsync(ct);
         if (tasks.Count == 0) return Array.Empty<TaskAssignedEvent>();
 
@@ -37,7 +40,9 @@ public static class WorkTaskHandBack
         {
             var candidateIds = new[] { task.AssignedByUserId, task.CreatedByUserId }.Where(id => id != personId).Distinct().ToList();
             var candidates = await db.Users
-                .Where(u => candidateIds.Contains(u.Id) && u.IsActive && u.Role == UserRole.Employee && u.DepartmentId == task.DepartmentId)
+                .Where(u => candidateIds.Contains(u.Id) && u.IsActive
+                    && (u.Role == UserRole.Admin // an administrator is in no branch and so in every one
+                        || (u.Role == UserRole.Employee && (u.DepartmentId == task.DepartmentId || db.UserBranches.Any(b => b.UserId == u.Id && b.DepartmentId == task.DepartmentId)))))
                 .ToListAsync(ct);
             var next = candidateIds.Select(id => candidates.FirstOrDefault(c => c.Id == id)).FirstOrDefault(c => c is not null);
             if (next is null)

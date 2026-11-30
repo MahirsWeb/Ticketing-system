@@ -83,7 +83,7 @@ public class OverdueTicketNotifier : BackgroundService
         foreach (var t in candidates)
         {
             overdue.Add(notifyOnSla && t.DueDateUtc.HasValue && t.DueDateUtc.Value < now
-                ? (t, $"it is past its SLA due date ({t.DueDateUtc.Value:yyyy-MM-dd HH:mm} UTC)")
+                ? (t, $"it is past its SLA due date ({t.DueDateUtc.Value:dd.MM.yyyy HH:mm} UTC)")
                 : (t, $"it has been open for more than {settings.ManualOverdueDays!.Value} day(s)"));
         }
 

@@ -890,6 +890,13 @@
           "email": {
             "type": "string"
           },
+          "extraBranches": {
+            "items": {
+              "$ref": "#/components/schemas/UserBranchInput"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "firstName": {
             "type": "string"
           },
@@ -1009,6 +1016,11 @@
             "format": "uuid",
             "type": "string"
           },
+          "departmentId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
           "description": {
             "type": "string"
           },
@@ -1100,6 +1112,15 @@
           "total": {
             "format": "int32",
             "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "EditTicketMessageRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "bodyHtml": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -2834,8 +2855,16 @@
           "bodyHtml": {
             "type": "string"
           },
+          "canEdit": {
+            "type": "boolean"
+          },
           "createdAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "editedAtUtc": {
+            "format": "date-time",
+            "nullable": true,
             "type": "string"
           },
           "id": {
@@ -3175,6 +3204,36 @@
         },
         "type": "object"
       },
+      "UpdateTicketRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "categoryId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "dueDateUtc": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "helpTopicId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/TicketPriority"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "UpdateUserRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3188,6 +3247,13 @@
             "nullable": true,
             "type": "string"
           },
+          "extraBranches": {
+            "items": {
+              "$ref": "#/components/schemas/UserBranchInput"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "firstName": {
             "type": "string"
           },
@@ -3199,6 +3265,44 @@
           },
           "role": {
             "$ref": "#/components/schemas/UserRole"
+          },
+          "subBranchId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UserBranchDto": {
+        "additionalProperties": false,
+        "properties": {
+          "departmentId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "departmentName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "subBranchId": {
+            "format": "uuid",
+            "nullable": true,
+            "type": "string"
+          },
+          "subBranchName": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UserBranchInput": {
+        "additionalProperties": false,
+        "properties": {
+          "departmentId": {
+            "format": "uuid",
+            "type": "string"
           },
           "subBranchId": {
             "format": "uuid",
@@ -3238,6 +3342,13 @@
           },
           "emailConfirmed": {
             "type": "boolean"
+          },
+          "extraBranches": {
+            "items": {
+              "$ref": "#/components/schemas/UserBranchDto"
+            },
+            "nullable": true,
+            "type": "array"
           },
           "firstName": {
             "type": "string"
@@ -3340,6 +3451,13 @@
           "email": {
             "type": "string"
           },
+          "extraBranches": {
+            "items": {
+              "$ref": "#/components/schemas/UserBranchDto"
+            },
+            "nullable": true,
+            "type": "array"
+          },
           "firstName": {
             "type": "string"
           },
@@ -3417,6 +3535,11 @@
           },
           "startedAtUtc": {
             "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "userId": {
+            "format": "uuid",
             "nullable": true,
             "type": "string"
           }
@@ -8281,6 +8404,13 @@
               "format": "int32",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "dateBy",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8434,6 +8564,27 @@
       }
     },
     "/api/tickets/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Tickets"
+        ]
+      },
       "get": {
         "parameters": [
           {
@@ -8446,6 +8597,63 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetailDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Tickets"
+        ]
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTicketRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTicketRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTicketRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "content": {
@@ -8738,6 +8946,74 @@
             "text/json": {
               "schema": {
                 "$ref": "#/components/schemas/AddTicketMessageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketMessageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketMessageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketMessageDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "tags": [
+          "Tickets"
+        ]
+      }
+    },
+    "/api/tickets/{id}/messages/{messageId}": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "messageId",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditTicketMessageRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditTicketMessageRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditTicketMessageRequest"
               }
             }
           }

@@ -37,7 +37,8 @@ public class UserStatusValidationMiddleware : IMiddleware
         _cache = cache;
     }
 
-    private sealed record LiveStatus(bool Exists, bool IsActive, UserRole Role, Guid? DepartmentId, Guid? CompanyId, string? SecurityStamp);
+    private sealed record LiveStatus(bool Exists, bool IsActive, UserRole Role, Guid? DepartmentId, Guid? CompanyId, string? SecurityStamp,
+        IReadOnlyList<Guid>? ExtraDepartmentIds = null);
 
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
@@ -54,9 +55,11 @@ public class UserStatusValidationMiddleware : IMiddleware
                         .Where(u => u.Id == userId)
                         .Select(u => new { u.IsActive, u.Role, u.DepartmentId, u.CompanyId, u.SecurityStamp })
                         .FirstOrDefaultAsync();
-                    return user is null
-                        ? new LiveStatus(false, false, default, null, null, null)
-                        : new LiveStatus(true, user.IsActive, user.Role, user.DepartmentId, user.CompanyId, user.SecurityStamp);
+                    if (user is null) return new LiveStatus(false, false, default, null, null, null);
+                    // The other branches a person works in are read here and not carried in the token: adding a branch to somebody takes
+                    // effect within the cache time, without making them sign in again.
+                    var extra = await _db.UserBranches.AsNoTracking().Where(b => b.UserId == userId).Select(b => b.DepartmentId).ToListAsync();
+                    return new LiveStatus(true, user.IsActive, user.Role, user.DepartmentId, user.CompanyId, user.SecurityStamp, extra);
                 });
 
                 var tokenRole = principal.FindFirst(ClaimTypes.Role)?.Value;
@@ -78,6 +81,14 @@ public class UserStatusValidationMiddleware : IMiddleware
                     context.Response.ContentType = "application/json";
                     await context.Response.WriteAsJsonAsync(new { message = "Your session is no longer valid — please log in again." });
                     return;
+                }
+
+                // What the token cannot say: the branches beyond the home one. Whatever a token claims under this name is dropped first.
+                if (principal.Identity is ClaimsIdentity identity)
+                {
+                    foreach (var forged in identity.FindAll(CurrentUserService.ExtraDepartmentClaim).ToList()) identity.RemoveClaim(forged);
+                    foreach (var branchId in status.ExtraDepartmentIds ?? Array.Empty<Guid>())
+                        identity.AddClaim(new Claim(CurrentUserService.ExtraDepartmentClaim, branchId.ToString()));
                 }
             }
         }

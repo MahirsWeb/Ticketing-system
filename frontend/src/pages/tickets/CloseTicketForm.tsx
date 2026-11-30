@@ -9,6 +9,8 @@ export function CloseTicketForm({ ticket, onClosed }: { ticket: TicketDetailDto;
   const [resolutionSummary, setResolutionSummary] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  // The time somebody worked is entered before the ticket is closed (the server insists too): a session that is still running counts.
+  const noTime = ticket.workSessions.length === 0;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -36,8 +38,9 @@ export function CloseTicketForm({ ticket, onClosed }: { ticket: TicketDetailDto;
           <Label>{t('close_summaryLabel')}</Label>
           <Textarea rows={4} value={resolutionSummary} onChange={(e) => setResolutionSummary(e.target.value)} placeholder={t('close_summaryPlaceholder')} />
         </Field>
+        {noTime && <p className="text-sm text-amber-800">{t('close_needTime')}</p>}
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" variant="danger" disabled={loading}>
+        <Button type="submit" variant="danger" disabled={loading || noTime}>
           {loading ? t('close_closing') : t('close_title')}
         </Button>
       </form>

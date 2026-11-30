@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TasksPage from './TasksPage';
 import { queryClient } from '../../api/queryClient';
@@ -30,10 +30,16 @@ function seed(): TasksState {
 let server: ReturnType<typeof installTasksBackend>;
 const originalDefaults = queryClient.getDefaultOptions();
 
-function renderPage(state: TasksState = seed(), before?: (server: ReturnType<typeof installTasksBackend>) => void) {
+/**
+ * The page begins with the tasks of the person who is signed in only ("My tasks only" is ticked). Most of these tests are about the list of everybody's,
+ * so they begin by unticking the box, as a person who wants to see them all would; the ones about the beginning say `{ everyone: false }`.
+ */
+function renderPage(state: TasksState = seed(), before?: (server: ReturnType<typeof installTasksBackend>) => void, { everyone = true } = {}) {
   server = installTasksBackend(state);
   before?.(server);
-  return renderWithQuery(<TasksPage />, queryClient);
+  const view = renderWithQuery(<TasksPage />, queryClient);
+  if (everyone) fireEvent.click(screen.getByLabelText('My tasks only'));
+  return view;
 }
 
 const newUser = () => userEvent.setup();
@@ -70,18 +76,100 @@ describe('the tasks page', () => {
       expect(server.sent('GET', /^\/api\/departments$/)).toHaveLength(0);
     });
 
-    it('shows an administrator the form too, the branches instead of "My tasks only", and the branch of each task', async () => {
+    it('shows an administrator the form too, the branches and "My tasks only", and the branch of each task', async () => {
       asAdmin();
       renderPage();
       await screen.findByText('Zebra plan');
 
       expect(screen.getByText(/You can create and assign tasks into any branch/)).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'New task' })).toBeInTheDocument();
-      expect(screen.queryByLabelText('My tasks only')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('My tasks only')).toBeInTheDocument(); // an administrator can have tasks too
       expect(await screen.findByRole('option', { name: 'Mostar' })).toBeInTheDocument();
       expect(screen.getByRole('option', { name: 'All branches' })).toBeInTheDocument();
       expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Title', 'Status', 'Assigned to', 'Assigned by', 'Branch', 'Started', 'Ended']);
       expect(cellsOf(bodyRows()[0])[4]).toBe('Sarajevo');
+    });
+  });
+
+  describe('the beginning', () => {
+    it('shows only the tasks of the person who is signed in, with "My tasks only" ticked, and every task once it is unticked', async () => {
+      const user = newUser();
+      renderPage(seed(), undefined, { everyone: false });
+      await screen.findByText('Zebra plan');
+
+      expect(screen.getByLabelText('My tasks only')).toBeChecked();
+      expect(lastListParams().assignedToUserId).toBe('u1');
+      expect(titles()).toEqual(['Zebra plan']); // alpha report is Bego's
+
+      await user.click(screen.getByLabelText('My tasks only'));
+      await waitFor(() => expect(lastListParams().assignedToUserId).toBeUndefined());
+      await waitFor(() => expect(titles()).toEqual(['Zebra plan', 'alpha report']));
+    });
+
+    it('is the same for an administrator: their own tasks first, the branch is a choice on top of it', async () => {
+      asAdmin();
+      renderPage(seed(), undefined, { everyone: false });
+      await screen.findByLabelText('My tasks only');
+
+      expect(screen.getByLabelText('My tasks only')).toBeChecked();
+      await waitFor(() => expect(lastListParams().assignedToUserId).toBe('a1'));
+      expect(screen.getByRole('combobox', { name: /branch/i })).toBeInTheDocument();
+    });
+  });
+
+  describe('a task for an administrator', () => {
+    const withAnAdmin = () => {
+      const state = seed();
+      state.people.push({ id: 'a9', firstName: 'Sadina', lastName: 'Šabanović', role: 'Admin', isActive: true, departmentId: null, departmentName: null });
+      return state;
+    };
+
+    it('is offered by an administrator, among the people, marked as one, and asks for the branch it goes into', async () => {
+      const user = newUser();
+      asAdmin();
+      renderPage(withAnAdmin());
+      await screen.findByText('Zebra plan');
+      const select = screen.getByLabelText('Assign to');
+      await within(select).findByRole('option', { name: 'Sadina Šabanović (Admin)' });
+      expect(screen.queryByRole('combobox', { name: 'Branch of the task' })).not.toBeInTheDocument(); // not while somebody who has a branch is chosen
+
+      await user.type(screen.getByLabelText('Title'), 'Provjera ugovora');
+      await user.type(screen.getByLabelText('Description'), 'Pogledati ugovor');
+      await user.selectOptions(select, 'a9');
+      await user.click(screen.getByRole('button', { name: 'Create task' }));
+      expect(await screen.findByText('Choose the branch the task belongs to.')).toBeInTheDocument();
+      expect(server.sent('POST', /^\/api\/work-tasks$/)).toHaveLength(0);
+
+      await user.selectOptions(screen.getByRole('combobox', { name: 'Branch of the task' }), 'd2');
+      await user.click(screen.getByRole('button', { name: 'Create task' }));
+      await waitFor(() => expect(server.sent('POST', /^\/api\/work-tasks$/)).toHaveLength(1));
+      expect(server.sent('POST', /^\/api\/work-tasks$/)[0].body).toMatchObject({ assignedToUserId: 'a9', departmentId: 'd2' });
+    });
+
+    it('is not offered to an employee, who is not shown the administrators (and does not ask for them)', async () => {
+      renderPage(withAnAdmin());
+      await screen.findByText('Zebra plan');
+      await within(screen.getByLabelText('Assign to')).findByRole('option', { name: 'Bego Begić' });
+
+      expect(within(screen.getByLabelText('Assign to')).queryByRole('option', { name: /Admin/ })).not.toBeInTheDocument();
+      expect(server.sent('GET', /^\/api\/users$/).some((r) => (r.params as { role?: string }).role === 'Admin')).toBe(false);
+    });
+
+    it('says nothing of a branch when the task goes to an employee, whose branch is the task\'s', async () => {
+      const user = newUser();
+      asAdmin();
+      renderPage(withAnAdmin());
+      await screen.findByText('Zebra plan');
+      const select = screen.getByLabelText('Assign to');
+      await within(select).findByRole('option', { name: 'Bego Begić' });
+
+      await user.type(screen.getByLabelText('Title'), 'Za Bega');
+      await user.type(screen.getByLabelText('Description'), 'Opis');
+      await user.selectOptions(select, 'u2');
+      await user.click(screen.getByRole('button', { name: 'Create task' }));
+
+      await waitFor(() => expect(server.sent('POST', /^\/api\/work-tasks$/)).toHaveLength(1));
+      expect((server.sent('POST', /^\/api\/work-tasks$/)[0].body as { departmentId?: string }).departmentId).toBeUndefined();
     });
   });
 
@@ -175,10 +263,10 @@ describe('the tasks page', () => {
       expect(cellsOf(bodyRows()[0])).toEqual(['Zebra plan', 'Pending', 'Amra Ahmetović', 'Bego Begić', '—', '—']);
 
       await user.click(tab(IN_PROGRESS));
-      expect(cellsOf(bodyRows()[0])).toEqual(['Middle job', 'InProgress', 'Bego Begić', 'Amra Ahmetović', '10.06 09:30', '—']);
+      expect(cellsOf(bodyRows()[0])).toEqual(['Middle job', 'InProgress', 'Bego Begić', 'Amra Ahmetović', '10.06.2026 09:30', '—']);
 
       await user.click(tab(DONE));
-      expect(cellsOf(bodyRows()[0])).toEqual(['Done one', 'Done', 'Amra Ahmetović', 'Bego Begić', '09.06 09:00', '09.06 10:15']);
+      expect(cellsOf(bodyRows()[0])).toEqual(['Done one', 'Done', 'Amra Ahmetović', 'Bego Begić', '09.06.2026 09:00', '09.06.2026 10:15']);
     });
   });
 
@@ -490,7 +578,7 @@ describe('the tasks page', () => {
       expect(await screen.findByText('Could not load this task.')).toBeInTheDocument();
     });
 
-    it('lets an employee reassign the task and time it, but an administrator only read it', async () => {
+    it('lets an employee and an administrator reassign the task and time it, and run the timer of a task that is theirs', async () => {
       const user = newUser();
       const { unmount } = renderPage();
       await user.click(await screen.findByRole('button', { name: 'Zebra plan' }));
@@ -502,8 +590,8 @@ describe('the tasks page', () => {
       renderPage();
       await user.click(await screen.findByRole('button', { name: 'Zebra plan' }));
       expect(await screen.findByText('Opis zadatka Zebra plan')).toBeInTheDocument();
-      expect(screen.queryByText('Reassign to')).not.toBeInTheDocument();
-      expect(screen.queryByText('Live timer')).not.toBeInTheDocument();
+      expect(screen.getByText('Reassign to')).toBeInTheDocument();
+      expect(screen.queryByText('Live timer')).not.toBeInTheDocument(); // the task is Amra's, so only she has its timer
     });
 
     it('shows what the panel changed, and counts the tasks again, when the timer is started', async () => {

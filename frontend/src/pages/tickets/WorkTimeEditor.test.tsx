@@ -1,9 +1,11 @@
 import { useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { formatDateText } from '../../lib/dateText';
 import userEvent from '@testing-library/user-event';
 import { WorkTimeEditor } from './WorkTimeEditor';
 import { installFakeHttp, refuse } from '../../test/fakeHttp';
+import { useAuthStore } from '../../store/authStore';
 import type { TicketDetailDto, TicketWorkSessionDto } from '../../types';
 
 vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
@@ -22,7 +24,8 @@ let server: ReturnType<typeof setup>;
 /** The server as far as the editor knows it: the sessions of one ticket, and the rule that an end has to be after its start. */
 function setup(sessions: TicketWorkSessionDto[], assigned = true) {
   state = { sessions: sessions.map((s) => ({ ...s })), assigned };
-  const ticketNow = () => ({ id: 't1', assignedToUserId: state.assigned ? 'u1' : null, assignedToName: 'Amra Agent', workSessions: state.sessions }) as unknown as TicketDetailDto;
+  const ticketNow = () =>
+    ({ id: 't1', assignedToUserId: state.assigned ? 'u1' : null, assignedToName: 'Amra Agent', assignees: state.assigned ? [{ userId: 'u1', name: 'Amra Agent' }] : [], workSessions: state.sessions }) as unknown as TicketDetailDto;
   return installFakeHttp((method, url, body) => {
     const one = url.match(/^\/api\/tickets\/t1\/work-sessions(?:\/([^/]+))?$/);
     if (!one) return refuse(404, { message: `The stand-in server has no ${method} ${url}.` });
@@ -48,14 +51,15 @@ function Harness({ initial }: { initial: TicketDetailDto }) {
 function renderEditor(sessions: TicketWorkSessionDto[] = [], assigned = true, before?: (s: ReturnType<typeof setup>) => void) {
   server = setup(sessions, assigned);
   before?.(server);
-  const initial = { id: 't1', assignedToUserId: assigned ? 'u1' : null, assignedToName: 'Amra Agent', workSessions: state.sessions } as unknown as TicketDetailDto;
+  const initial = { id: 't1', assignedToUserId: assigned ? 'u1' : null, assignedToName: 'Amra Agent', assignees: assigned ? [{ userId: 'u1', name: 'Amra Agent' }] : [], workSessions: state.sessions } as unknown as TicketDetailDto;
   return { user: userEvent.setup(), ...render(<Harness initial={initial} />) };
 }
 
 const sent = (method: string) => server.sent(method, /work-sessions/);
 const dateField = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 const timeField = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
-const setDate = (label: string, value: string) => fireEvent.change(dateField(label), { target: { value } });
+// The field is written day, month, year; the tests say the date the way the form keeps it (yyyy-MM-dd) and it is typed the way a person types it.
+const setDate = (label: string, value: string) => fireEvent.change(dateField(label), { target: { value: formatDateText(value) } });
 async function setTime(user: ReturnType<typeof userEvent.setup>, label: string, value: string) {
   await user.clear(timeField(label));
   if (value) await user.type(timeField(label), value);
@@ -63,6 +67,8 @@ async function setTime(user: ReturnType<typeof userEvent.setup>, label: string, 
 }
 const byName = (name: string | RegExp) => screen.getByRole('button', { name });
 
+// Amra Agent, who is on the ticket (the one it is assigned to), is the person at the keyboard; the tests that are about somebody else say so.
+beforeEach(() => useAuthStore.setState({ accessToken: 't', user: { id: 'u1', role: 'Employee', firstName: 'Amra', lastName: 'Agent' } as never }));
 afterEach(() => vi.useRealTimers());
 const clockAt = (extra: string[] = []) => {
   vi.useFakeTimers({ toFake: ['Date', ...extra] as never[] });
@@ -191,7 +197,7 @@ describe('the work time of a ticket', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('The end of a work session must be after its start.');
       expect(timeField('Started time').value).toBe('10:00');
-      expect(dateField('Ended date').value).toBe('2026-10-12');
+      expect(dateField('Ended date').value).toBe('12.10.2026');
     });
 
     it('says so in its own words when the server said nothing', async () => {
@@ -254,9 +260,9 @@ describe('the work time of a ticket', () => {
       await user.click(byName(/^Edit/));
 
       expect(screen.getByText('Change this session')).toBeInTheDocument();
-      expect(dateField('Started date').value).toBe('2026-10-12');
+      expect(dateField('Started date').value).toBe('12.10.2026');
       expect(timeField('Started time').value).toBe('09:00');
-      expect(dateField('Ended date').value).toBe('2026-10-12');
+      expect(dateField('Ended date').value).toBe('12.10.2026');
       expect(timeField('Ended time').value).toBe('10:30');
       await setTime(user, 'Ended time', '11:00');
       await user.click(byName('Save changes'));
@@ -519,7 +525,7 @@ describe('the work time of a ticket', () => {
       clockAt(['setInterval', 'clearInterval']);
       const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
       server = setup([session('s1', [15, 40], null)]);
-      const initial = { id: 't1', assignedToUserId: 'u1', assignedToName: 'Amra Agent', workSessions: state.sessions } as unknown as TicketDetailDto;
+      const initial = { id: 't1', assignedToUserId: 'u1', assignedToName: 'Amra Agent', assignees: [{ userId: 'u1', name: 'Amra Agent' }], workSessions: state.sessions } as unknown as TicketDetailDto;
       render(<Harness initial={initial} />);
 
       await user.click(byName(/^End now/));

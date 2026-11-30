@@ -1,4 +1,5 @@
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { format } from 'date-fns';
 import { useSimilarTickets } from '../../api/knowledgeBaseQueries';
 import { messageOf } from '../../lib/messageOf';
 import { Button, Card, ErrorText, Spinner, StatusBadge } from '../../components/ui';
@@ -104,7 +105,7 @@ export default function SimilarTicketsPage() {
                       <td className="px-4 py-2">{t.title}</td>
                       <td className="px-4 py-2">{t.status && <StatusBadge status={t.status} />}</td>
                       <td className="px-4 py-2 text-slate-600">
-                        {t.closedAtUtc ? new Date(t.closedAtUtc).toLocaleDateString() : '—'}
+                        {t.closedAtUtc ? format(new Date(t.closedAtUtc), 'dd.MM.yyyy') : '—'}
                       </td>
                       <td className="px-4 py-2 text-slate-600">{t.matchScore}%</td>
                     </tr>

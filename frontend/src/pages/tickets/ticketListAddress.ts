@@ -1,4 +1,5 @@
 import { format } from 'date-fns';
+import { atEndOfDay, atStartOfDay } from '../../components/dateRange/rangeModel';
 import { englishTranslate, type Translate } from '../../i18n/translate';
 
 export const PAGE_SIZE = 20;
@@ -48,6 +49,11 @@ export function tabOf(status: string, answered: boolean): TicketTab | null {
     default:
       return null;
   }
+}
+
+/** Today as the address writes a period: from the start of the day to its last moment, the way the date picker writes one day. */
+export function todayPeriod(now = new Date()): { from: string; to: string } {
+  return { from: atStartOfDay(now).toISOString(), to: atEndOfDay(now).toISOString() };
 }
 
 /** A page number from the address: a whole number, at least 1. Anything else (letters, zero, a fraction) is the first page. */

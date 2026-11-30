@@ -21,7 +21,7 @@ vi.mock('../../api/lookups', () => ({ lookupsApi: { companies: vi.fn(), departme
 const client: UserListItemDto = {
   id: 'u1', firstName: 'Kemal', lastName: 'Klijent', email: 'kemal@firma.test', role: 'Client', companyId: 'co1', companyName: 'Acme', phoneNumber: '+38761000001',
   isActive: true, emailConfirmed: true, createdAtUtc: '2026-01-05T10:00:00Z', departmentId: null, departmentName: null, subBranchId: null, subBranchName: null,
-  profilePictureUrl: null, lastLoginAtUtc: null,
+  profilePictureUrl: null, lastLoginAtUtc: null, extraBranches: null,
 };
 const employee: UserListItemDto = {
   ...client, id: 'e1', firstName: 'Amra', lastName: 'Agent', email: 'amra@firma.test', role: 'Employee', companyId: null, companyName: null, phoneNumber: null,

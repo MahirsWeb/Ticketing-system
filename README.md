@@ -222,8 +222,14 @@ Zaposlenik je vezan za jednu **poslovnicu** (odjel). Pravila su stroga i provodi
 | Uloga | Tiketi | Klijenti | Osoblje | AI asistent (pretraga, pitanja, slični tiketi) |
 |---|---|---|---|---|
 | **Admin** | svi | svi | svi | cijela baza znanja |
-| **Zaposlenik** | samo tiketi njegove poslovnice (tiket bez poslovnice vidi samo Admin) | samo klijenti koji imaju bar jedan tiket u njegovoj poslovnici | samo kolege iz njegove poslovnice (osim kad bira kome dodijeliti tiket u drugoj poslovnici) | samo tiketi njegove poslovnice + dokumentacija |
+| **Zaposlenik** | samo tiketi poslovnica u kojima radi (jedna ili više; tiket bez poslovnice vidi samo Admin) | samo klijenti koji imaju bar jedan tiket u nekoj od njegovih poslovnica | samo kolege iz njegovih poslovnica (osim kad bira kome dodijeliti tiket u drugoj poslovnici) | samo tiketi njegovih poslovnica + dokumentacija |
 | **Klijent** | samo njegovi tiketi | samo on sam | — | samo dokumentacija (nikad tiketi) |
+
+**Više poslovnica.** Zaposlenik ima jednu glavnu poslovnicu (na nalogu: iz nje čita poštansko sanduče i u njoj počinje tiket koji
+otvori) i može raditi i u drugim: administrator ih dodaje u obrascu naloga (*Ostale poslovnice*, uz podposlovnicu gdje je poslovnica
+ima). Sve gore navedeno važi za svaku od njih. Spisak tih poslovnica se čita pri svakom zahtjevu (kratko se pamti), pa dodavanje
+ili skidanje poslovnice djeluje bez nove prijave. Kad zaposlenik napusti poslovnicu, skidaju se samo njegova zaduženja i zadaci
+**iz te poslovnice**; ostale ostaju njegove. Poslovnica u kojoj je neko samo dodat ne može se obrisati.
 
 Posljedice koje treba znati:
 
@@ -239,16 +245,41 @@ Posljedice koje treba znati:
 
 - Na tiketu može biti **više sesija rada** (jutarnja i popodnevna su dvije), a nijedna ne briše drugu. Sesija ima početak
   i kraj; bez kraja znači da rad još traje (dugme *End now* je završava).
-- Sesije se vode za **osobu koja radi na tiketu** (glavni izvršilac). Ko god ih unese, pripadaju njoj.
-- Osoba dodana **kao ispomoć** je na tiketu navedena, ali **nema svoje sesije** pa se zbog tog tiketa ne pojavljuje na
-  vremenskoj liniji (Gantt i Excel izvoz). Ako glavni izvršilac bude skinut s tiketa, ispomoć postaje glavni izvršilac, a
-  stare sesije ostaju kod onoga ko je radio.
-- Sesije jednog tiketa se ne smiju preklapati, ne mogu početi u budućnosti, a tiket ima najviše jednu sesiju koja traje.
+- **Svako ko je na tiketu** (zaduženi i osobe dodane kao ispomoć) upisuje i mijenja **samo svoje** vrijeme. Administrator
+  može upisati i promijeniti vrijeme bilo koga ko je na tiketu (pri upisu bira čije je). Ko nije na tiketu ne upisuje vrijeme.
+  Ako glavni izvršilac bude skinut s tiketa, ispomoć postaje glavni izvršilac, a stare sesije ostaju kod onoga ko je radio.
+- Dvije osobe mogu raditi na istom tiketu u isto vrijeme; **jedna osoba** ne može (njene sesije se ne smiju preklapati, ni na
+  istom ni na drugom tiketu ili zadatku), ne mogu početi u budućnosti, a osoba ima najviše jednu sesiju koja traje na tiketu.
   Sesija koja traje završava se sama kad se tiket zatvori, prebaci u drugu poslovnicu ili kad se osoba skine s njega
   ili deaktivira.
+- **Tiket se ne zatvara dok na njemu nije upisano radno vrijeme** (dovoljna je i sesija koja još traje); server to provjerava,
+  a obrazac za zatvaranje to kaže i isključuje dugme.
 - Klijent ne vidi koliko je ko radio. Svaka izmjena sesije ostavlja zapis u audit logu.
 - Tiket za koji niko nije upisao vrijeme na vremenskoj liniji i dalje stoji od otvaranja do zatvaranja, ali samo za glavnog
   izvršioca, a Excel izvoz za takav red ne prikazuje sate (to nije stvarno utrošeno vrijeme).
+
+### Zadaci
+
+- Zadatak se daje kolegi iz svoje poslovnice (ili sebi). **Administrator može dobiti zadatak** i radi s njim kao zaposlenik
+  (pokreće i zaustavlja mjerač vremena, ispravlja vrijeme, prosljeđuje ga dalje). Zadatak za administratora daje samo
+  administrator, a pošto administrator nema poslovnicu, uz zadatak se bira poslovnica u koju ide. Kad administrator prestane
+  raditi (deaktivacija, anonimizacija, promjena uloge), njegovi zadaci i tiketi se puštaju kao i zaposlenikovi.
+- Stranica sa zadacima se otvara sa uključenim „Samo moji zadaci” (i kod administratora); kvačica se može skinuti da se vide svi.
+
+### Izmjena i brisanje tiketa, ispravka odgovora, dodavanje osoba
+
+- **Izmjenu tiketa** (naslov, opis, a na otvorenom i prioritet, rok, temu i kategoriju) mogu uraditi zaposlenik i administrator.
+  Šta je promijenjeno upisuje se u aktivnost tiketa („Ticket edited by …”), uz ime osobe; stari opis ostaje u audit logu.
+- **Brisanje tiketa** može samo administrator: briše se sa odgovorima, datotekama, zaduženjima, radnim vremenom i onim što je
+  baza znanja zapamtila o njemu; ostaje samo zapis u audit logu (`TicketDeleted`).
+- **Odgovor** (i interna bilješka) koji je napisalo osoblje može ispraviti njegov autor, a administrator svaki takav. Uz tekst
+  piše da je izmijenjen i kada (vidi ga i klijent); stari tekst ostaje u audit logu. Tekst klijenta nikad ne mijenja niko, a
+  zatvoren tiket se prvo ponovo otvara.
+- **Ponovno otvaranje zatvorenog tiketa:** administrator može otvoriti svaki, a zaposlenik samo tiket na kojem je (kao zaduženi
+  ili kao ispomoć). Isto važi kad se tiket izvede iz stanja „Zatvoren” promjenom stanja.
+- **Osobe na tiketu:** dodati ih može administrator i osoba na kojoj je tiket; skinuti ih može samo administrator.
+- **Administrator je i zaposlenik**: može biti izvršilac i ispomoć na tiketu bilo koje poslovnice, upisuje svoje vrijeme, ima
+  „Moje tikete”. Gdje god se piše ko je šta uradio, administrator je označen kao „Ime Prezime (Admin)”.
 
 ---
 

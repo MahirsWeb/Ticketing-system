@@ -8,6 +8,7 @@ import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { useLanguage } from '../i18n/LanguageContext';
 import type { TranslationKey } from '../i18n/translations';
 import { useTicketCounts } from '../api/ticketQueries';
+import { todayPeriod } from '../pages/tickets/ticketListAddress';
 import { authApi } from '../api/auth';
 import { usersApi } from '../api/users';
 import clsx from 'clsx';
@@ -49,6 +50,9 @@ const navLinkClass = ({ isActive }: { isActive: boolean }) =>
     isActive ? 'border-blue-400 bg-slate-200 text-[#1a2b4c]' : 'border-transparent text-slate-200 hover:bg-white/10 hover:text-white'
   );
 
+/// Where a click on "Tickets" goes: for staff the tickets that are theirs and still open, for a client the whole list (it is all theirs).
+export const MY_OPEN_TICKETS = '/tickets?status=Open,InProgress,Resolved&mine=1';
+
 function TicketsNavItem({ to, label }: { to: string; label: string }) {
   const user = useAuthStore((s) => s.user);
   const { t } = useLanguage();
@@ -78,11 +82,11 @@ function TicketsNavItem({ to, label }: { to: string; label: string }) {
     };
   }, [open]);
 
-  const rows: { label: string; value: number | undefined; status?: string; mine?: boolean }[] = [
+  const rows: { label: string; value: number | undefined; status?: string; mine?: boolean; closed?: boolean }[] = [
     { label, value: counts?.total },
-    ...(user?.role === 'Employee' ? [{ label: t('nav_myTicketsCount'), value: counts?.mine, status: 'Open,InProgress,Resolved', mine: true }] : []),
+    ...(user?.role !== 'Client' ? [{ label: t('nav_myTicketsCount'), value: counts?.mine, status: 'Open,InProgress,Resolved', mine: true }] : []),
     { label: t('nav_opened'), value: counts?.opened, status: 'Open,InProgress,Resolved' },
-    { label: t('nav_closed'), value: counts?.closed, status: 'Closed' },
+    { label: t('nav_closed'), value: counts?.closed, status: 'Closed', closed: true },
     { label: t('nav_new'), value: counts?.new, status: 'New' },
   ];
 
@@ -90,6 +94,12 @@ function TicketsNavItem({ to, label }: { to: string; label: string }) {
     const params = new URLSearchParams();
     if (r.status) params.set('status', r.status);
     if (r.mine) params.set('mine', '1');
+    // The closed tickets open at what was closed today, as the group's tab does.
+    if (r.closed) {
+      const today = todayPeriod();
+      params.set('from', today.from);
+      params.set('to', today.to);
+    }
     const qs = params.toString();
     return qs ? `/tickets?${qs}` : '/tickets';
   }
@@ -104,7 +114,7 @@ function TicketsNavItem({ to, label }: { to: string; label: string }) {
       ref={rootRef}
       className="group relative flex items-stretch"
     >
-      <NavLink to={to} end className={(p) => clsx(navLinkClass(p), 'pr-1')} onMouseEnter={load}>
+      <NavLink to={user?.role === 'Client' ? to : MY_OPEN_TICKETS} end className={(p) => clsx(navLinkClass(p), 'pr-1')} onMouseEnter={load}>
         {label}
       </NavLink>
       <button
@@ -191,7 +201,14 @@ export default function AppLayout() {
     <div className="min-h-screen bg-slate-200">
       <header className="border-b border-slate-300 bg-[#1a2b4c] print:hidden">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
-          <div className="text-lg font-bold text-white">{t('appName')}</div>
+          {/* The name is a way home for staff (the dashboard); for a client there is no dashboard, so it is only a name and does nothing. */}
+          {user.role === 'Client' ? (
+            <div className="text-lg font-bold text-white">{t('appName')}</div>
+          ) : (
+            <Link to="/" className="rounded text-lg font-bold text-white hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+              {t('appName')}
+            </Link>
+          )}
           <div className="flex items-center gap-4">
             <LanguageSwitcher dark />
             <div className="hidden text-right text-xs text-slate-300 sm:block">

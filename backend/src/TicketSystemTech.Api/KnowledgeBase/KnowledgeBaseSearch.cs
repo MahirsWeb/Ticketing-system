@@ -92,7 +92,7 @@ public sealed class KnowledgeBaseSearch : IKnowledgeBaseSearch
     /// Official documentation is shared by everyone.
     /// </summary>
     private bool MayUseTicketFrom(Guid? ticketBranchId) =>
-        _currentUser.Role == UserRole.Admin || (ticketBranchId.HasValue && ticketBranchId == _currentUser.DepartmentId);
+        _currentUser.Role == UserRole.Admin || (ticketBranchId.HasValue && _currentUser.DepartmentIds.Contains(ticketBranchId.Value));
 
     public KnowledgeBaseSearch(
         AppDbContext db, ICurrentUserService currentUser, IChatCompletionService chatCompletionService,
@@ -207,9 +207,9 @@ public sealed class KnowledgeBaseSearch : IKnowledgeBaseSearch
             return query.Where(c => c.DocumentId != null);
 
         var isAdmin = _currentUser.Role == UserRole.Admin;
-        var myBranch = _currentUser.DepartmentId;
+        var myBranches = _currentUser.DepartmentIds.Select(id => (Guid?)id).ToList();
         return query.Where(c => c.DocumentId != null || (c.TicketId != null &&
-            (isAdmin || (c.Ticket!.DepartmentId != null && c.Ticket.DepartmentId == myBranch)) &&
+            (isAdmin || myBranches.Contains(c.Ticket!.DepartmentId)) &&
             _db.TicketMessages
                 .Where(m => m.TicketId == c.TicketId && m.Type == MessageType.InternalNote)
                 .Sum(m => (int?)m.BodyHtml.Length) >= MinInternalNoteChars));
@@ -314,10 +314,10 @@ public sealed class KnowledgeBaseSearch : IKnowledgeBaseSearch
 
         // The branch is checked against the ticket's CURRENT branch (the cached index may be a few minutes behind a transfer).
         var isAdmin = _currentUser.Role == UserRole.Admin;
-        var myBranch = _currentUser.DepartmentId;
+        var myBranches = _currentUser.DepartmentIds.Select(id => (Guid?)id).ToList();
         var tickets = await _db.Tickets.AsNoTracking()
             .Where(t => ticketIds.Contains(t.Id) && t.Status != TicketStatus.Open
-                && (isAdmin || (t.DepartmentId != null && t.DepartmentId == myBranch)))
+                && (isAdmin || myBranches.Contains(t.DepartmentId)))
             .ToDictionaryAsync(t => t.Id, t => t, ct);
         var documents = await _db.KnowledgeBaseDocuments.AsNoTracking()
             .Where(d => documentIds.Contains(d.Id))

@@ -1,6 +1,8 @@
 import { DaysView } from './dateRange/DaysView';
 import { MonthsView, YearsView } from './dateRange/MonthsAndYearsViews';
-import { PRESETS, rangeLabel } from './dateRange/rangeModel';
+import { format } from 'date-fns';
+import { PRESETS, quickRanges, rangeLabel } from './dateRange/rangeModel';
+import { useDateLocale } from '../i18n/dateLocale';
 import { useRangePicker } from './dateRange/useRangePicker';
 import { useLanguage } from '../i18n/LanguageContext';
 
@@ -21,8 +23,17 @@ export function DateRangePicker({
   clearable?: boolean;
 }) {
   const { t } = useLanguage();
+  const locale = useDateLocale();
   const picker = useRangePicker({ from, to, onChange });
   const { view, viewMonth } = picker;
+  // Under the days: a whole month or a whole year of the one shown, or from its first day until today, each in one click.
+  const quick = quickRanges(viewMonth);
+  const quickLabel = (key: (typeof quick)[number]['key'], range: [Date, Date]) =>
+    key === 'wholeMonth'
+      ? t('dateRange_wholeMonth', { month: format(viewMonth, 'LLLL yyyy', { locale }) })
+      : key === 'wholeYear'
+        ? t('dateRange_wholeYear', { year: format(viewMonth, 'yyyy') })
+        : t('dateRange_fromToToday', { from: format(range[0], 'dd.MM.yyyy') });
 
   return (
     <div className="relative" ref={picker.rootRef}>
@@ -74,15 +85,31 @@ export function DateRangePicker({
 
           <div className="w-64 shrink-0 p-3">
             {view === 'days' && (
-              <DaysView
-                month={viewMonth}
-                rangeStart={picker.rangeStart}
-                rangeEnd={picker.rangeEnd}
-                onMonth={picker.setViewMonth}
-                onTitle={() => picker.setView('months')}
-                onPick={picker.pickDay}
-                onHover={picker.setHoverDay}
-              />
+              <>
+                <DaysView
+                  month={viewMonth}
+                  rangeStart={picker.rangeStart}
+                  rangeEnd={picker.rangeEnd}
+                  onMonth={picker.setViewMonth}
+                  onTitle={() => picker.setView('months')}
+                  onPick={picker.pickDay}
+                  onHover={picker.setHoverDay}
+                />
+                {quick.length > 0 && (
+                  <div className="mt-3 grid grid-cols-2 gap-1 border-t border-slate-100 pt-3">
+                    {quick.map((q) => (
+                      <button
+                        key={q.key}
+                        type="button"
+                        onClick={() => picker.applyPreset(q.range)}
+                        className="rounded-md border border-slate-200 px-2 py-1 text-[11px] font-medium leading-tight text-slate-700 hover:border-blue-300 hover:text-blue-700"
+                      >
+                        {quickLabel(q.key, q.range)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
             {view === 'months' && (
               <MonthsView

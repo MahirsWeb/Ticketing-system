@@ -87,7 +87,7 @@ public sealed class EmployeeReportService : IEmployeeReportService
         }
         var people = await UserRows
             .Where(u => (u.Role == UserRole.Employee && u.IsActive) || alsoThese.Contains(u.Id))
-            .Where(u => departmentId == null || u.DepartmentId == departmentId)
+            .Where(u => departmentId == null || u.DepartmentId == departmentId || _db.UserBranches.Any(b => b.UserId == u.Id && b.DepartmentId == departmentId))
             .Select(ToPerson)
             .ToListAsync(ct);
         return people.OrderBy(p => p.Name).ToList();

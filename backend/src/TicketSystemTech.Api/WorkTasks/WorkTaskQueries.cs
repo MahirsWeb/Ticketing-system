@@ -56,7 +56,7 @@ public sealed class WorkTaskQueries : IWorkTaskQueries
 
         query = _currentUser.Role == UserRole.Admin
             ? query
-            : query.Where(t => t.DepartmentId == _currentUser.DepartmentId);
+            : query.InBranches(_currentUser.DepartmentIds);
 
         if (departmentId.HasValue) query = query.Where(t => t.DepartmentId == departmentId.Value);
         if (assignedToUserId.HasValue) query = query.Where(t => t.AssignedToUserId == assignedToUserId.Value);
@@ -65,7 +65,7 @@ public sealed class WorkTaskQueries : IWorkTaskQueries
         var tasks = await query.OrderByDescending(t => t.CreatedAt).ToListAsync(ct);
 
         var userIds = tasks.SelectMany(t => new[] { t.CreatedByUserId, t.AssignedByUserId, t.AssignedToUserId }).Distinct().ToList();
-        var users = await _db.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FirstName + " " + u.LastName, ct);
+        var users = await NamesAsync(userIds, ct);
         var departmentIds = tasks.Select(t => t.DepartmentId).Distinct().ToList();
         var departments = await _db.Departments.Where(d => departmentIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
 
@@ -99,11 +99,24 @@ public sealed class WorkTaskQueries : IWorkTaskQueries
         return Outcome<WorkTaskDetailDto>.Ok(await BuildDetailAsync(id, ct));
     }
 
+    /// <summary>The names of these people as a screen shows them: an administrator is named as one ("Ime Prezime (Admin)").</summary>
+    private async Task<Dictionary<Guid, string>> NamesAsync(List<Guid> ids, CancellationToken ct) =>
+        (await _db.Users.Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.FirstName, u.LastName, u.Role }).ToListAsync(ct))
+            .ToDictionary(u => u.Id, u => TicketSystemTech.Application.Common.PersonName.Of(u.FirstName, u.LastName, u.Role));
+
+    /// <summary>Whether the person works in one of the branches of whoever is asking (on their account, or added to it).</summary>
+    private async Task<bool> WorksInMyBranchAsync(TicketSystemTech.Infrastructure.Identity.ApplicationUser user, CancellationToken ct)
+    {
+        var mine = _currentUser.DepartmentIds.ToList();
+        return (user.DepartmentId.HasValue && mine.Contains(user.DepartmentId.Value))
+            || await _db.UserBranches.AnyAsync(b => b.UserId == user.Id && mine.Contains(b.DepartmentId), ct);
+    }
+
     public async Task<Outcome<GanttResponse>> GanttAsync(Guid userId, DateTime? date, CancellationToken ct)
     {
         var targetUser = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
         if (targetUser is null) return Outcome<GanttResponse>.NotFound();
-        if (_currentUser.Role != UserRole.Admin && targetUser.DepartmentId != _currentUser.DepartmentId)
+        if (_currentUser.Role != UserRole.Admin && !await WorksInMyBranchAsync(targetUser, ct))
             return Outcome<GanttResponse>.Forbidden();
 
         var (from, to, localDay) = BusinessTimeZone.DayWindow(date, _zone.Value, UtcNow);
@@ -115,13 +128,14 @@ public sealed class WorkTaskQueries : IWorkTaskQueries
     {
         var department = await _db.Departments.FirstOrDefaultAsync(d => d.Id == departmentId, ct);
         if (department is null) return Outcome<BranchGanttResponse>.NotFound();
-        if (_currentUser.Role != UserRole.Admin && departmentId != _currentUser.DepartmentId)
+        if (_currentUser.Role != UserRole.Admin && !_currentUser.DepartmentIds.Contains(departmentId))
             return Outcome<BranchGanttResponse>.Forbidden();
 
         var (from, to, localDay) = BusinessTimeZone.DayWindow(date, _zone.Value, UtcNow);
         var day = DateTime.SpecifyKind(localDay.ToDateTime(TimeOnly.MinValue), DateTimeKind.Utc);
         var employees = await _db.Users.AsNoTracking()
-            .Where(u => u.Role == UserRole.Employee && u.DepartmentId == departmentId && u.IsActive)
+            .Where(u => u.Role == UserRole.Employee && u.IsActive)
+            .WorkingIn(_db, departmentId)
             .OrderBy(u => u.FirstName)
             .ToListAsync(ct);
 
@@ -166,7 +180,7 @@ public sealed class WorkTaskQueries : IWorkTaskQueries
 
         var userIds = new List<Guid> { t.CreatedByUserId, t.AssignedByUserId, t.AssignedToUserId };
         userIds.AddRange(history.SelectMany(h => new[] { h.AssignedByUserId, h.AssignedToUserId }));
-        var users = await _db.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FirstName + " " + u.LastName, ct);
+        var users = await NamesAsync(userIds, ct);
         string NameOf(Guid id) => users.GetValueOrDefault(id, "");
 
         var historyDtos = history.Select(h => new WorkTaskAssignmentLogDto(
@@ -175,7 +189,7 @@ public sealed class WorkTaskQueries : IWorkTaskQueries
 
         var sessions = await _db.WorkTaskSessions.AsNoTracking().Where(x => x.WorkTaskId == taskId).OrderBy(x => x.StartedAtUtc).ToListAsync(ct);
         var workerIds = sessions.Select(x => x.UserId).Distinct().ToList();
-        var workers = await _db.Users.Where(u => workerIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FirstName + " " + u.LastName, ct);
+        var workers = await NamesAsync(workerIds, ct);
         var sessionDtos = sessions.Select(x => new WorkTaskSessionDto(x.Id, x.UserId, workers.GetValueOrDefault(x.UserId, ""), x.StartedAtUtc, x.EndedAtUtc)).ToList();
         DateTime? firstStart = sessions.Count == 0 ? null : sessions[0].StartedAtUtc;
         DateTime? lastEnd = sessions.Count == 0 || sessions.Any(x => x.EndedAtUtc is null) ? null : sessions.Max(x => x.EndedAtUtc);

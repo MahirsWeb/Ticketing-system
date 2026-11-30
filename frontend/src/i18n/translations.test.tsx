@@ -16,7 +16,20 @@ describe('translations', () => {
 describe('a translated screen', () => {
   beforeEach(() => localStorage.clear());
 
-  it('shows English by default', () => {
+  it('shows Bosnian by default, when nobody has chosen a language', () => {
+    render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <ForgotPasswordPage />
+        </LanguageProvider>
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('heading', { name: translations.bs.auth_forgot_title })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Forgot password' })).not.toBeInTheDocument();
+  });
+
+  it('shows English when that is the chosen language', () => {
+    localStorage.setItem('tst-language', 'en');
     render(
       <MemoryRouter>
         <LanguageProvider>

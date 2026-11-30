@@ -3,6 +3,7 @@ import { RichTextEditor } from '../../components/RichTextEditor';
 import { DueDateField, SelectField } from './ticketFields';
 import { PRIORITIES, SOURCES } from './ticketOptions';
 import type { OnBehalfTicket } from './useOnBehalfTicket';
+import { personName } from '../../lib/personName';
 import { useLanguage } from '../../i18n/LanguageContext';
 import type { TranslationKey } from '../../i18n/translations';
 
@@ -46,13 +47,13 @@ export function OnBehalfTicketFields({ model, bare = false }: { model: OnBehalfT
         <div className="grid grid-cols-2 gap-4">
           <SelectField label={t('form_ticketSource')} value={values.source} onChange={(v) => set.setSource(v as typeof values.source)} options={SOURCES.map((s) => ({ value: s, label: t(`source_${s}` as TranslationKey) }))} />
           <SelectField label={t('detail_helpTopic')} value={values.helpTopicId} onChange={set.setHelpTopicId} options={lists.helpTopics.map((t) => ({ value: t.id, label: t.name }))} />
-          {model.isAdmin ? (
+          {model.isAdmin || model.branchChoices.length > 1 ? (
             <SelectField
               label={t('detail_branch')}
               value={values.departmentId}
               onChange={set.changeDepartment}
               placeholder={t('newTicket_selectBranchOption')}
-              options={lists.departments.map((d) => ({ value: d.id, label: d.name }))}
+              options={(model.isAdmin ? lists.departments : model.branchChoices).map((d) => ({ value: d.id, label: d.name }))}
             />
           ) : (
             <Field>
@@ -94,6 +95,15 @@ export function OnBehalfTicketFields({ model, bare = false }: { model: OnBehalfT
                   </optgroup>
                 );
               })}
+              {(employeesByDepartment.get('') ?? []).length > 0 && (
+                <optgroup label={t('role_Admin')}>
+                  {(employeesByDepartment.get('') ?? []).map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {personName(e)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </Select>
             {model.staffFailed && <ErrorText>{t('form_staffFail')}</ErrorText>}
           </Field>

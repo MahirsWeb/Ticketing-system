@@ -66,15 +66,33 @@ public sealed class WorkTaskService : IWorkTaskService
     public async Task<Outcome<WorkTaskDetailDto>> CreateAsync(CreateWorkTaskRequest request)
     {
         var assignee = await _db.Users.FirstOrDefaultAsync(u => u.Id == request.AssignedToUserId
-            && u.Role == UserRole.Employee);
+            && (u.Role == UserRole.Employee || u.Role == UserRole.Admin));
         if (assignee is null) return Outcome<WorkTaskDetailDto>.Invalid("Assignee must be a support agent or consultant.");
         if (!assignee.IsActive) return Outcome<WorkTaskDetailDto>.Invalid("That colleague's account is inactive, so a task cannot be assigned to them.");
-        if (assignee.DepartmentId is null) return Outcome<WorkTaskDetailDto>.Invalid("Assignee is not linked to a branch.");
 
-        if (_currentUser.Role != UserRole.Admin && assignee.DepartmentId != _currentUser.DepartmentId)
-            return Outcome<WorkTaskDetailDto>.Invalid("You can only assign tasks to colleagues in your own branch.");
-
-        var departmentId = assignee.DepartmentId.Value;
+        Guid departmentId;
+        if (assignee.Role == UserRole.Admin)
+        {
+            // An administrator can be given a task, but only by an administrator (the staff do not even see them in the lists), and as an administrator
+            // belongs to no branch the task is put into one that is named.
+            if (_currentUser.Role != UserRole.Admin) return Outcome<WorkTaskDetailDto>.Forbidden();
+            if (request.DepartmentId is not { } chosen) return Outcome<WorkTaskDetailDto>.Invalid("Choose the branch the task belongs to.");
+            if (!await _db.Departments.AnyAsync(d => d.Id == chosen && d.IsActive)) return Outcome<WorkTaskDetailDto>.Invalid("Branch not found.");
+            departmentId = chosen;
+        }
+        else
+        {
+            if (assignee.DepartmentId is null) return Outcome<WorkTaskDetailDto>.Invalid("Assignee is not linked to a branch.");
+            // The task belongs to a branch both of them work in: the creator's own, when the assignee works there too (an administrator creates it in the assignee's).
+            departmentId = assignee.DepartmentId.Value;
+        }
+        if (assignee.Role != UserRole.Admin && _currentUser.Role != UserRole.Admin)
+        {
+            var assigneeBranches = (await _db.BranchesOfAsync(assignee)).Select(b => b.DepartmentId).ToList();
+            var shared = _currentUser.DepartmentIds.Where(assigneeBranches.Contains).ToList();
+            if (shared.Count == 0) return Outcome<WorkTaskDetailDto>.Invalid("You can only assign tasks to colleagues in your own branch.");
+            departmentId = shared.Contains(_currentUser.DepartmentId ?? Guid.Empty) ? _currentUser.DepartmentId!.Value : shared[0];
+        }
         var creator = await _db.Users.FirstAsync(u => u.Id == _currentUser.UserId);
 
         var task = new WorkTask
@@ -104,10 +122,16 @@ public sealed class WorkTaskService : IWorkTaskService
         if (!WorkTaskAccess.CanAccess(task, _currentUser)) return Outcome<WorkTaskDetailDto>.Forbidden();
 
         var newAssignee = await _db.Users.FirstOrDefaultAsync(u => u.Id == request.AssignedToUserId
-            && u.Role == UserRole.Employee);
+            && (u.Role == UserRole.Employee || u.Role == UserRole.Admin));
         if (newAssignee is null) return Outcome<WorkTaskDetailDto>.Invalid("Assignee must be a support agent or consultant.");
         if (!newAssignee.IsActive) return Outcome<WorkTaskDetailDto>.Invalid("That colleague's account is inactive, so a task cannot be assigned to them.");
-        if (newAssignee.DepartmentId != task.DepartmentId) return Outcome<WorkTaskDetailDto>.Invalid("You can only reassign tasks to colleagues in the same branch.");
+        if (newAssignee.Role == UserRole.Admin)
+        {
+            // As when a task is made: only an administrator gives a task to an administrator, who is in no branch and so in every one.
+            if (_currentUser.Role != UserRole.Admin) return Outcome<WorkTaskDetailDto>.Forbidden();
+        }
+        else if (!await _db.Users.WorkingIn(_db, task.DepartmentId).AnyAsync(u => u.Id == newAssignee.Id))
+            return Outcome<WorkTaskDetailDto>.Invalid("You can only reassign tasks to colleagues in the same branch.");
 
         var reassignedBy = await _db.Users.FirstAsync(u => u.Id == _currentUser.UserId);
 

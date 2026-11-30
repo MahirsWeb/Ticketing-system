@@ -46,8 +46,8 @@ public static class CompanyReportExcelExporter
         var lines = new[]
         {
             ("Scope", model.Scope),
-            ("From (UTC)", model.From.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
-            ("To (UTC)", model.To.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)),
+            ("From (UTC)", model.From.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)),
+            ("To (UTC)", model.To.ToString("dd.MM.yyyy HH:mm", CultureInfo.InvariantCulture)),
             ("Companies, Clients, Topics, Categories, Branches", "Tickets CREATED in the period (what came in, and how it stands now)."),
             ("Resolution hours, SLA", "Of those, the tickets that are closed by now (opened to closed; closed on or before the due date)."),
             ("Closed by", "Tickets CLOSED in the period, whenever they were created, counted for the person who closed them."),

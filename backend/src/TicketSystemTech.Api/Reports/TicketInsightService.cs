@@ -8,6 +8,7 @@ using TicketSystemTech.Application.Sla;
 using TicketSystemTech.Domain.Entities;
 using TicketSystemTech.Domain.Enums;
 using TicketSystemTech.Infrastructure.Persistence;
+using TicketSystemTech.Infrastructure.Services;
 
 namespace TicketSystemTech.Api.Reports;
 
@@ -62,7 +63,7 @@ public sealed class TicketInsightService : ITicketInsightService
     private IQueryable<Ticket> InScope(Guid? departmentId)
     {
         var query = _db.Tickets.AsNoTracking().AsQueryable();
-        if (_currentUser.Role != UserRole.Admin) return query.Where(t => t.DepartmentId == _currentUser.DepartmentId);
+        if (_currentUser.Role != UserRole.Admin) return query.InBranches(_currentUser.DepartmentIds);
         return departmentId.HasValue ? query.Where(t => t.DepartmentId == departmentId.Value) : query;
     }
 
@@ -197,11 +198,14 @@ public sealed class TicketInsightService : ITicketInsightService
     {
         var (f, t) = Period(from, to);
         // The branch the transfers are seen from: the staff's own, or the one Admin asked for (or none: all).
-        Guid? seenFrom = _currentUser.Role == UserRole.Admin ? departmentId : _currentUser.DepartmentId;
+        IReadOnlyCollection<Guid>? seenFrom = _currentUser.Role == UserRole.Admin
+            ? (departmentId is { } asked ? new[] { asked } : null)
+            : _currentUser.DepartmentIds;
         var isStaff = _currentUser.Role != UserRole.Admin;
 
         var all = await _audit.TransfersAsync(f, t.AddTicks(1), ct); // the end of the period is included, as everywhere in the reports
-        var rows = all.Where(r => seenFrom is null && !isStaff || r.FromDepartmentId == seenFrom || r.ToDepartmentId == seenFrom).ToList();
+        var rows = all.Where(r => seenFrom is null && !isStaff
+            || (seenFrom is not null && ((r.FromDepartmentId is { } from && seenFrom.Contains(from)) || seenFrom.Contains(r.ToDepartmentId)))).ToList();
 
         var names = await _db.Departments.AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         string? Name(Guid? id) => id is { } k ? names.GetValueOrDefault(k, "?") : null;

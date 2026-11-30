@@ -14,6 +14,9 @@ public class CurrentUserService : ICurrentUserService
         _httpContextAccessor = httpContextAccessor;
     }
 
+    /// <summary>The claim the status middleware adds to the request (never the token) for each branch beyond the one on the account.</summary>
+    public const string ExtraDepartmentClaim = "extraDepartmentId";
+
     private ClaimsPrincipal? User => _httpContextAccessor.HttpContext?.User;
 
     public bool IsAuthenticated => User?.Identity?.IsAuthenticated ?? false;
@@ -51,6 +54,18 @@ public class CurrentUserService : ICurrentUserService
         {
             var value = User?.FindFirstValue("departmentId");
             return Guid.TryParse(value, out var id) ? id : null;
+        }
+    }
+
+    public IReadOnlyList<Guid> DepartmentIds
+    {
+        get
+        {
+            var ids = new List<Guid>();
+            if (DepartmentId is { } home) ids.Add(home);
+            foreach (var claim in User?.FindAll(ExtraDepartmentClaim) ?? Enumerable.Empty<Claim>())
+                if (Guid.TryParse(claim.Value, out var id) && !ids.Contains(id)) ids.Add(id);
+            return ids;
         }
     }
 }

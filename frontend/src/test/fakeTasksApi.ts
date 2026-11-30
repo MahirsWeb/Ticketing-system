@@ -13,7 +13,8 @@ export interface FakePerson {
   id: string;
   firstName: string;
   lastName: string;
-  role: 'Employee';
+  role: 'Employee' | 'Admin';
+  isActive: boolean;
   departmentId: string | null;
   departmentName: string | null;
 }
@@ -52,7 +53,7 @@ export interface TasksState {
 }
 
 export const person = (id: string, first: string, last: string, departmentId: string | null, departmentName: string | null): FakePerson => ({
-  id, firstName: first, lastName: last, role: 'Employee', departmentId, departmentName,
+  id, firstName: first, lastName: last, role: 'Employee', isActive: true, departmentId, departmentName,
 });
 
 export function newTasksState(): TasksState {
@@ -120,9 +121,16 @@ export function installTasksBackend(state: TasksState = newTasksState()) {
     if (method === 'POST' && url === '/api/work-tasks') {
       const assignee = state.people.find((p) => p.id === body.assignedToUserId) ?? refuse(400, { message: 'That person cannot be given a task.' });
       if (!String(body.title).trim()) refuse(400, { message: 'A task needs a title.' });
+      // An administrator has no branch: the task goes into the one that was named.
+      const branch = assignee.departmentId
+        ? ([assignee.departmentId, assignee.departmentName ?? ''] as [string, string])
+        : (() => {
+            const named = state.departments.find((d) => d.id === body.departmentId) ?? refuse(400, { message: 'Choose the branch the task belongs to.' });
+            return [named.id, named.name] as [string, string];
+          })();
       const task = makeTask(`n${next++}`, body.title, {
         to: assignee.id, toName: `${assignee.firstName} ${assignee.lastName}`, by: state.me.id, byName: state.me.name,
-        department: [assignee.departmentId ?? 'd1', assignee.departmentName ?? 'Sarajevo'], description: body.description,
+        department: branch, description: body.description,
       });
       state.tasks.push(task);
       return asDetail(task);

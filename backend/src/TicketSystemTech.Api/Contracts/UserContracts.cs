@@ -7,13 +7,20 @@ public record SetUserActiveRequest(
     bool IsActive
 );
 
+/// <summary>A branch an employee works in besides the one on the account, with their sub-branch in it when the branch has sub-branches.</summary>
+public record UserBranchInput(Guid DepartmentId, Guid? SubBranchId);
+
+/// <summary>The same, as it is read back: with the names.</summary>
+public record UserBranchDto(Guid DepartmentId, string? DepartmentName, Guid? SubBranchId, string? SubBranchName);
+
 public record CreateEmployeeRequest(
     [Required] string FirstName,
     [Required] string LastName,
     [Required, EmailAddress] string Email,
     [Required] UserRole Role, // Admin or Employee
     Guid? DepartmentId, // Required for Employee — the branch they belong to. Not applicable to Admin.
-    Guid? SubBranchId // Required if the selected branch has sub-branches defined.
+    Guid? SubBranchId, // Required if the selected branch has sub-branches defined.
+    List<UserBranchInput>? ExtraBranches = null // Employee only: the other branches they work in.
 );
 
 public record CreateClientRequest(
@@ -34,7 +41,8 @@ public record UpdateUserRequest(
     Guid? CompanyId, // Required when Role is Client.
     Guid? DepartmentId, // Required when Role is Employee.
     Guid? SubBranchId, // Required if the selected branch has sub-branches defined.
-    bool MoveTickets = false
+    bool MoveTickets = false,
+    List<UserBranchInput>? ExtraBranches = null // Employee only. Null leaves the other branches as they are; an empty list takes them all away.
 );
 
 /// <summary>One page of accounts for the Users screen. The two totals ignore the search text, so the tab labels
@@ -78,7 +86,8 @@ public record UserListItem(
     Guid? SubBranchId,
     string? SubBranchName,
     string? ProfilePictureUrl,
-    DateTime? LastLoginAtUtc
+    DateTime? LastLoginAtUtc,
+    List<UserBranchDto>? ExtraBranches = null // the other branches an employee works in (the one above is the main one)
 );
 
 /// <summary>

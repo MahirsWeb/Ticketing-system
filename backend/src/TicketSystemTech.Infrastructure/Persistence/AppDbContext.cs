@@ -100,6 +100,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
     public DbSet<EmailConnection> EmailConnections => Set<EmailConnection>();
     public DbSet<EmailTicketMark> EmailTicketMarks => Set<EmailTicketMark>();
     public DbSet<TicketAssignee> TicketAssignees => Set<TicketAssignee>();
+    public DbSet<UserBranch> UserBranches => Set<UserBranch>();
     public DbSet<TicketWorkSession> TicketWorkSessions => Set<TicketWorkSession>();
     public DbSet<OverdueNotificationSettings> OverdueNotificationSettings => Set<OverdueNotificationSettings>();
     public DbSet<SubBranch> SubBranches => Set<SubBranch>();
@@ -278,6 +279,17 @@ public class AppDbContext : IdentityDbContext<ApplicationUser, IdentityRole<Guid
             // "My tickets", the Gantt and the timeline export start from a person, not from a ticket.
             e.HasIndex(a => new { a.UserId, a.TicketId });
             e.HasOne(a => a.Ticket).WithMany(t => t.Assignees).HasForeignKey(a => a.TicketId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<UserBranch>(e =>
+        {
+            e.HasKey(b => new { b.UserId, b.DepartmentId });
+            // "Which branches does this person work in" and "who works in this branch" are both asked all the time.
+            e.HasIndex(b => b.DepartmentId);
+            // A branch with people in it is not deleted (the same rule as for the home branch), and a person who is deleted takes the list with them.
+            e.HasOne(b => b.Department).WithMany().HasForeignKey(b => b.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TicketSystemTech.Infrastructure.Identity.ApplicationUser>().WithMany().HasForeignKey(b => b.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<SubBranch>().WithMany().HasForeignKey(b => b.SubBranchId).OnDelete(DeleteBehavior.Restrict);
         });
 
         builder.Entity<TicketWorkSession>(e =>

@@ -6,6 +6,7 @@ import { TicketAssigneesPanel } from './TicketAssigneesPanel';
 import { queryClient } from '../../api/queryClient';
 import { renderWithQuery } from '../../test/renderWithQuery';
 import { installFakeHttp, refuse } from '../../test/fakeHttp';
+import { useAuthStore } from '../../store/authStore';
 import type { TicketDetailDto } from '../../types';
 
 vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
@@ -75,8 +76,12 @@ const addSelect = () => screen.getByRole('combobox');
 /** The choice of who to add is only there once there is somebody to choose; this waits for it, and for the person. */
 const optionReady = async (name: string) => within(await screen.findByRole('combobox')).findByRole('option', { name });
 
+const as = (role: 'Admin' | 'Employee', id = role === 'Admin' ? 'a1' : 'u1') =>
+  useAuthStore.setState({ accessToken: 't', user: { id, role, firstName: 'Ko', lastName: 'Gleda' } as never });
+
 describe('the assignees of a ticket', () => {
   beforeEach(() => {
+    as('Employee'); // Amra Ahmetović, the one the ticket is assigned to: she adds help, an administrator takes people off
     queryClient.clear();
     queryClient.setDefaultOptions({ queries: { retry: false, refetchOnWindowFocus: false } });
   });
@@ -89,7 +94,7 @@ describe('the assignees of a ticket', () => {
       expect(await screen.findByText('Amra Ahmetović')).toBeInTheDocument();
       expect(screen.getByText('works on it')).toBeInTheDocument();
       expect(screen.getByText('helps')).toBeInTheDocument();
-      expect(screen.getByText(/Only the person who works on the ticket logs time/)).toBeInTheDocument();
+      expect(screen.getByText(/Everybody on the ticket logs their own time/)).toBeInTheDocument();
     });
 
     it('says "Unassigned" when nobody is on the ticket, and has no note about time', async () => {
@@ -178,6 +183,7 @@ describe('the assignees of a ticket', () => {
     });
 
     it('cannot be pressed again, and the assignees cannot be removed, while it is being done', async () => {
+      as('Admin'); // only an administrator takes people off
       const user = userEvent.setup();
       const state = ticketOf({ assignees: [{ userId: 'u1', name: 'Amra Ahmetović' }, { userId: 'u3', name: 'Cana Čaušević' }] });
       renderPanel(state);
@@ -197,6 +203,7 @@ describe('the assignees of a ticket', () => {
 
   describe('removing one', () => {
     it('removes the person whose × is pressed, hands the changed ticket back, and offers them to be added again', async () => {
+      as('Admin'); // only an administrator takes people off
       const user = userEvent.setup();
       const onChanged = vi.fn();
       renderPanel(ticketOf({ assignees: [{ userId: 'u1', name: 'Amra Ahmetović' }, { userId: 'u2', name: 'Bego Begić' }] }), undefined, onChanged);
@@ -212,6 +219,7 @@ describe('the assignees of a ticket', () => {
     });
 
     it('says what the server said when it refuses, or plainly when it said nothing', async () => {
+      as('Admin'); // only an administrator takes people off
       const user = userEvent.setup();
       renderPanel();
       await screen.findByText('Amra Ahmetović');
@@ -255,6 +263,7 @@ describe('the assignees of a ticket', () => {
     });
 
     it('names the button that removes a person after that person, and the choice of who to add', async () => {
+      as('Admin'); // only an administrator takes people off
       renderPanel(ticketOf({ assignees: [{ userId: 'u1', name: 'Amra Ahmetović' }, { userId: 'u2', name: 'Bego Begić' }] }));
       await screen.findByText('Bego Begić');
 

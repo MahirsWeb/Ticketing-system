@@ -62,7 +62,7 @@ public class TicketExcelExporterTests
             var summary = workbook.GetSheet("Summary");
             var labels = Enumerable.Range(0, summary.LastRowNum + 1)
                 .Select(i => summary.GetRow(i)?.GetCell(0))
-                .Where(c => c is { CellType: NPOI.SS.UserModel.CellType.String } && System.Text.RegularExpressions.Regex.IsMatch(c.StringCellValue, @"\d{4}$"))
+                .Where(c => c is { CellType: NPOI.SS.UserModel.CellType.String } && System.Text.RegularExpressions.Regex.IsMatch(c.StringCellValue, @"^[A-Z][a-z]{2} \d{4}$"))
                 .Select(c => c!.StringCellValue)
                 .ToList();
 

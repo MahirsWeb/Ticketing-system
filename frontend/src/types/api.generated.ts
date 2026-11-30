@@ -3564,6 +3564,7 @@ export interface paths {
                     answeredOnly?: boolean;
                     page?: number;
                     pageSize?: number;
+                    dateBy?: string;
                 };
                 header?: never;
                 path?: never;
@@ -3730,9 +3731,57 @@ export interface paths {
                 };
             };
         };
-        put?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/*+json": components["schemas"]["UpdateTicketRequest"];
+                    "application/json": components["schemas"]["UpdateTicketRequest"];
+                    "text/json": components["schemas"]["UpdateTicketRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TicketDetailDto"];
+                        "text/json": components["schemas"]["TicketDetailDto"];
+                        "text/plain": components["schemas"]["TicketDetailDto"];
+                    };
+                };
+            };
+        };
         post?: never;
-        delete?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -3983,6 +4032,52 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tickets/{id}/messages/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    messageId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/*+json": components["schemas"]["EditTicketMessageRequest"];
+                    "application/json": components["schemas"]["EditTicketMessageRequest"];
+                    "text/json": components["schemas"]["EditTicketMessageRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TicketMessageDto"];
+                        "text/json": components["schemas"]["TicketMessageDto"];
+                        "text/plain": components["schemas"]["TicketMessageDto"];
+                    };
+                };
+            };
+        };
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5701,6 +5796,7 @@ export interface components {
             /** Format: uuid */
             departmentId?: string | null;
             email?: string;
+            extraBranches?: components["schemas"]["UserBranchInput"][] | null;
             firstName?: string;
             lastName?: string;
             role?: components["schemas"]["UserRole"];
@@ -5747,6 +5843,8 @@ export interface components {
         CreateWorkTaskRequest: {
             /** Format: uuid */
             assignedToUserId?: string;
+            /** Format: uuid */
+            departmentId?: string | null;
             description?: string;
             title?: string;
         };
@@ -5783,6 +5881,9 @@ export interface components {
             minSharePercent?: number;
             /** Format: int32 */
             total?: number;
+        };
+        EditTicketMessageRequest: {
+            bodyHtml?: string;
         };
         EmailConnectionStatusDto: {
             connected?: boolean;
@@ -6419,8 +6520,11 @@ export interface components {
             authorId?: string;
             authorName?: string;
             bodyHtml?: string;
+            canEdit?: boolean;
             /** Format: date-time */
             createdAt?: string;
+            /** Format: date-time */
+            editedAtUtc?: string | null;
             /** Format: uuid */
             id?: string;
             type?: string;
@@ -6543,15 +6647,41 @@ export interface components {
             isActive?: boolean;
             name?: string;
         };
+        UpdateTicketRequest: {
+            /** Format: uuid */
+            categoryId?: string | null;
+            description?: string;
+            /** Format: date-time */
+            dueDateUtc?: string | null;
+            /** Format: uuid */
+            helpTopicId?: string | null;
+            priority?: components["schemas"]["TicketPriority"];
+            title?: string;
+        };
         UpdateUserRequest: {
             /** Format: uuid */
             companyId?: string | null;
             /** Format: uuid */
             departmentId?: string | null;
+            extraBranches?: components["schemas"]["UserBranchInput"][] | null;
             firstName?: string;
             lastName?: string;
             moveTickets?: boolean;
             role?: components["schemas"]["UserRole"];
+            /** Format: uuid */
+            subBranchId?: string | null;
+        };
+        UserBranchDto: {
+            /** Format: uuid */
+            departmentId?: string;
+            departmentName?: string | null;
+            /** Format: uuid */
+            subBranchId?: string | null;
+            subBranchName?: string | null;
+        };
+        UserBranchInput: {
+            /** Format: uuid */
+            departmentId?: string;
             /** Format: uuid */
             subBranchId?: string | null;
         };
@@ -6566,6 +6696,7 @@ export interface components {
             departmentName?: string | null;
             email?: string;
             emailConfirmed?: boolean;
+            extraBranches?: components["schemas"]["UserBranchDto"][] | null;
             firstName?: string;
             /** Format: uuid */
             id?: string;
@@ -6602,6 +6733,7 @@ export interface components {
             departmentId?: string | null;
             departmentName?: string | null;
             email?: string;
+            extraBranches?: components["schemas"]["UserBranchDto"][] | null;
             firstName?: string;
             /** Format: uuid */
             id?: string;
@@ -6633,6 +6765,8 @@ export interface components {
             endedAtUtc?: string | null;
             /** Format: date-time */
             startedAtUtc?: string | null;
+            /** Format: uuid */
+            userId?: string | null;
         };
         WorkTaskAssignmentLogDto: {
             /** Format: date-time */

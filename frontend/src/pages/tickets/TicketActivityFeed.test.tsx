@@ -29,6 +29,7 @@ function renderFeed(options: { response?: boolean; internal?: boolean; onMessage
       canReplyResponse={options.response ?? true}
       canReplyInternal={options.internal ?? false}
       onMessageAdded={options.onMessageAdded ?? (() => {})}
+      onMessageChanged={() => {}}
     />
   );
 }

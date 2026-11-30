@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import SimilarTicketsPage from './SimilarTicketsPage';
 import { renderWithQuery } from '../../test/renderWithQuery';
@@ -121,7 +122,7 @@ describe('the similar problems report', () => {
 
       expect(within(first).getByText('Printer jams 1')).toBeInTheDocument();
       expect(within(first).getByText('Closed')).toBeInTheDocument();
-      expect(within(first).getByText(new Date('2026-03-14T10:00:00Z').toLocaleDateString())).toBeInTheDocument();
+      expect(within(first).getByText(format(new Date('2026-03-14T10:00:00Z'), 'dd.MM.yyyy'))).toBeInTheDocument();
       expect(within(first).getByText('89%')).toBeInTheDocument();
       expect(within(second).getByText('Resolved')).toBeInTheDocument();
       expect(within(second).getByText('—')).toBeInTheDocument();

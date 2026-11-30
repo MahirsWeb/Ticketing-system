@@ -17,7 +17,9 @@ const PAGE_SIZE = 100;
 export function CompanyTicketsTab({ companyId, clients }: { companyId: string; clients: UseQueryResult<UserListItemDto[]> }) {
   const { t } = useLanguage();
   const [clientId, setClientId] = useState('');
-  const list = useTicketList({ companyId, clientId: clientId || undefined, pageSize: PAGE_SIZE });
+  // The ones that still need somebody (new, open, in progress, resolved) come before the closed ones, which is what is looked for here first;
+  // the order of the statuses is the order of their work, and within one status the newest comes first.
+  const list = useTicketList({ companyId, clientId: clientId || undefined, pageSize: PAGE_SIZE, sortBy: 'status', sortDir: 'asc' });
   const tickets = list.data?.items ?? [];
   const total = list.data?.totalCount ?? 0;
 

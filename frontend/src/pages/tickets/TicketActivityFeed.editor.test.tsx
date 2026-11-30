@@ -28,7 +28,7 @@ describe('the reply box with the real editor', () => {
   it('shows the draft of the mode that is selected, and sends exactly that — never the internal note as a public reply', async () => {
     addMessage.mockResolvedValue({ id: 'm1', attachments: [] } as never);
     render(
-      <TicketActivityFeed ticket={{ id: 'ticket-1' } as TicketDetailDto} messages={[]} canReplyResponse canReplyInternal onMessageAdded={() => {}} />
+      <TicketActivityFeed ticket={{ id: 'ticket-1' } as TicketDetailDto} messages={[]} canReplyResponse canReplyInternal onMessageAdded={() => {}} onMessageChanged={() => {}} />
     );
     const box = () => screen.getByRole('textbox');
 

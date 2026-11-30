@@ -1,4 +1,6 @@
+import { useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useAuthStore } from '../store/authStore';
 import { ticketsApi } from './tickets';
 import { usersApi } from './users';
 import { userKeys } from './userKeys';
@@ -64,6 +66,31 @@ export function useEmployees(options: { departmentId?: string; subBranchId?: str
     queryFn: () => usersApi.list({ role: 'Employee', departmentId: options.departmentId, subBranchId: options.subBranchId }),
     enabled: options.enabled ?? true,
   });
+}
+
+/**
+ * The people a ticket can be given to: the employees (of a branch, and of a sub-branch of it, when those are given) and, for an administrator, the
+ * administrators too: they can work a ticket like anybody (they are not tied to a branch, so every branch has them). An employee is not shown the
+ * administrators, as everywhere else. The same shape as <see cref="useEmployees"/>.
+ */
+export function useAssignable(options: { departmentId?: string; subBranchId?: string; enabled?: boolean } = {}) {
+  const isAdmin = useAuthStore((s) => s.user?.role === 'Admin');
+  const employees = useEmployees(options);
+  const admins = useQuery({
+    queryKey: userKeys.admins,
+    queryFn: () => usersApi.list({ role: 'Admin' }),
+    enabled: isAdmin && (options.enabled ?? true),
+  });
+  const data = useMemo(
+    () => (employees.data ? [...employees.data, ...(isAdmin ? (admins.data ?? []).filter((a) => a.isActive) : [])] : undefined),
+    [employees.data, admins.data, isAdmin]
+  );
+  return {
+    data,
+    isError: employees.isError || (isAdmin && admins.isError),
+    isSuccess: employees.isSuccess && (!isAdmin || admins.isSuccess),
+    isPending: employees.isPending,
+  };
 }
 
 /**

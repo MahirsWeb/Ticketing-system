@@ -143,6 +143,7 @@ describe('signing out', () => {
 describe('telling the server which language the person uses', () => {
   beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem('tst-language', 'en'); // what the person chose; with nothing chosen the application starts in Bosnian
     sessionStorage.clear();
     vi.mocked(usersApi.setMyLanguage).mockClear();
     useAuthStore.setState({ accessToken: 't', user: employee });
@@ -254,5 +255,59 @@ describe('the button for a new ticket', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'shut the dialog' }));
     expect(screen.queryByRole('dialog', { name: 'the new ticket dialog' })).not.toBeInTheDocument();
+  });
+});
+
+describe('where the name of the application and "Tickets" lead', () => {
+  const client = { id: 'k1', firstName: 'Klijent', lastName: 'K', role: 'Client', phoneNumberPrompted: true } as UserSummary;
+  const admin = { id: 'a1', firstName: 'Ad', lastName: 'Min', role: 'Admin', phoneNumberPrompted: true } as UserSummary;
+  const ticketsLink = () => within(screen.getByRole('group', { name: /tickets/i })).getAllByRole('link')[0];
+
+  it('takes staff to the dashboard when the name is clicked', async () => {
+    useAuthStore.setState({ accessToken: 't', user: employee });
+    renderLayout();
+
+    expect(await screen.findByRole('link', { name: 'Tix' })).toHaveAttribute('href', '/');
+  });
+
+  it('is only a name for a client, who has no dashboard: nothing to click', async () => {
+    useAuthStore.setState({ accessToken: 't', user: client });
+    renderLayout();
+
+    expect(await screen.findByText('Tix')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Tix' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['an employee', employee],
+    ['an administrator', admin],
+  ])('opens the tickets of %s that are their own and still open when "Tickets" is clicked', async (_who, user) => {
+    useAuthStore.setState({ accessToken: 't', user });
+    renderLayout();
+    await screen.findByRole('button', { name: /shortcuts/i });
+
+    expect(ticketsLink()).toHaveAttribute('href', '/tickets?status=Open,InProgress,Resolved&mine=1');
+  });
+
+  it('opens the whole list for a client, whose tickets are all their own', async () => {
+    useAuthStore.setState({ accessToken: 't', user: client });
+    renderLayout();
+    await screen.findByRole('button', { name: /shortcuts/i });
+
+    expect(ticketsLink()).toHaveAttribute('href', '/tickets');
+  });
+
+  it('offers "My tickets" in the menu to an administrator too, and opens the closed ones at what was closed today', async () => {
+    useAuthStore.setState({ accessToken: 't', user: admin });
+    renderLayout();
+    await userEvent.click(await screen.findByRole('button', { name: /shortcuts/i }));
+
+    const hrefs = screen.getAllByRole('link').map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs).toContain('/tickets?status=Open%2CInProgress%2CResolved&mine=1');
+    const closed = hrefs.find((h) => h.startsWith('/tickets?status=Closed'))!;
+    const params = new URLSearchParams(closed.split('?')[1]);
+    expect(new Date(params.get('from')!).getHours()).toBe(0);
+    expect(new Date(params.get('to')!).getHours()).toBe(23);
+    expect(new Date(params.get('from')!).toDateString()).toBe(new Date().toDateString());
   });
 });

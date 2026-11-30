@@ -5,7 +5,8 @@ namespace TicketSystemTech.Api.Contracts;
 public record CreateWorkTaskRequest(
     [Required, MaxLength(300)] string Title,
     [Required] string Description,
-    [Required] Guid AssignedToUserId
+    [Required] Guid AssignedToUserId,
+    Guid? DepartmentId = null // The branch the task belongs to: asked for only when it is given to an administrator, who belongs to none.
 );
 
 public record ReassignWorkTaskRequest(

@@ -25,7 +25,7 @@ export function useNow(counting: boolean) {
  * typed, and are read when the form is sent: nothing is taken from a field in any other way, so a time that was typed a moment ago is
  * never missed, and a time that is not a time is said to be so instead of being turned into another.
  */
-export function useWorkTimeForm(ticketId: string, sessions: TicketWorkSessionDto[], onChanged: (t: TicketDetailDto) => void) {
+export function useWorkTimeForm(ticketId: string, sessions: TicketWorkSessionDto[], onChanged: (t: TicketDetailDto) => void, workerId?: string) {
   const { t } = useLanguage();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [startDate, setStartDate] = useState('');
@@ -105,7 +105,7 @@ export function useWorkTimeForm(ticketId: string, sessions: TicketWorkSessionDto
     const started = startedAt.toISOString();
     const ended = endedAt ? endedAt.toISOString() : null;
     const ok = await run(
-      () => (editingId ? ticketsApi.updateWorkSession(ticketId, editingId, started, ended) : ticketsApi.addWorkSession(ticketId, started, ended)),
+      () => (editingId ? ticketsApi.updateWorkSession(ticketId, editingId, started, ended) : ticketsApi.addWorkSession(ticketId, started, ended, workerId)),
       t('worktime_saveFail')
     );
     if (ok) resetForm();

@@ -1,6 +1,7 @@
 import type { CreatedUserResponse, UserRole } from '../../types';
 import { Button, Card, ErrorText, Field, Input, Label, Select } from '../../components/ui';
 import { useCreateAccount } from './useCreateAccount';
+import { ExtraBranchesField } from './ExtraBranchesField';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 /** The form for a new account. An administrator can make any kind; anybody else only clients. */
@@ -86,6 +87,11 @@ export function CreateAccountForm({
             </Select>
             {form.subBranches.isError && <ErrorText>{t('common_subBranchesLoadFail')}</ErrorText>}
           </Field>
+        )}
+        {form.needsBranch && (
+          <div className="col-span-2">
+            <ExtraBranchesField departments={form.departments.data ?? []} mainDepartmentId={values.departmentId} value={values.extraBranches} onChange={set.extraBranches} />
+          </div>
         )}
         <div className="col-span-2">
           <ErrorText>{form.error}</ErrorText>

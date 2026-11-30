@@ -10,8 +10,8 @@ public static class TicketAccess
     public static bool CanAccess(Ticket ticket, ICurrentUserService user) => user.Role switch
     {
         UserRole.Admin => true,
-        // Branches are isolated, strictly: an employee reaches only their own branch's tickets.
-        UserRole.Employee => ticket.DepartmentId != null && ticket.DepartmentId == user.DepartmentId,
+        // Branches are isolated, strictly: an employee reaches only the tickets of the branches they work in.
+        UserRole.Employee => ticket.DepartmentId is { } branch && user.DepartmentIds.Contains(branch),
         UserRole.Client => ticket.ClientId == user.UserId,
         _ => false
     };

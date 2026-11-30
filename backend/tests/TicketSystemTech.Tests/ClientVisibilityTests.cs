@@ -16,11 +16,17 @@ public class ClientVisibilityTests
 
     private sealed class Me : ICurrentUserService
     {
-        public Me(UserRole role, Guid? department) { Role = role; DepartmentId = department; }
+        public Me(UserRole role, Guid? department, params Guid[] otherBranches)
+        {
+            Role = role;
+            DepartmentId = department;
+            DepartmentIds = (department.HasValue ? new[] { department.Value } : Array.Empty<Guid>()).Concat(otherBranches).ToList();
+        }
         public Guid? UserId { get; } = Guid.NewGuid();
         public UserRole? Role { get; }
         public Guid? CompanyId => null;
         public Guid? DepartmentId { get; }
+        public IReadOnlyList<Guid> DepartmentIds { get; }
         public bool IsAuthenticated => true;
     }
 
@@ -69,5 +75,31 @@ public class ClientVisibilityTests
         var seen = all.VisibleTo(new Me(UserRole.Employee, BranchA), new[] { stranger.Id }).ToList();
 
         Assert.Empty(seen);
+    }
+
+    [Fact]
+    public void An_employee_of_two_branches_sees_the_staff_of_both_and_the_clients_of_both()
+    {
+        var inA = Staff(BranchA);
+        var inB = Staff(BranchB);
+        var inC = Staff(Guid.NewGuid());
+        var clientOfB = Client();
+        var all = new[] { inA, inB, inC, clientOfB, Client() }.AsQueryable();
+
+        var seen = all.VisibleTo(new Me(UserRole.Employee, BranchA, BranchB), new[] { clientOfB.Id }).Select(u => u.Id).ToHashSet();
+
+        Assert.Equal(new[] { inA.Id, inB.Id, clientOfB.Id }.ToHashSet(), seen);
+    }
+
+    [Fact]
+    public void Staff_who_were_only_added_to_a_branch_are_seen_by_the_people_of_that_branch()
+    {
+        var addedToA = Staff(Guid.NewGuid()); // their account is in another branch; they were added to A
+        var stranger = Staff(Guid.NewGuid());
+        var all = new[] { addedToA, stranger }.AsQueryable();
+
+        var seen = all.VisibleTo(new Me(UserRole.Employee, BranchA), Array.Empty<Guid>(), new[] { addedToA.Id }).Select(u => u.Id).ToList();
+
+        Assert.Equal(new[] { addedToA.Id }, seen);
     }
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { subDays } from 'date-fns';
+import { format, subDays } from 'date-fns';
 import { useAttention, useFirstResponse, useResolutionTime, useTransfers } from '../../api/ticketInsightQueries';
 import type { InactiveDays } from '../../api/ticketInsights';
 import { useDepartments } from '../../api/lookupQueries';
@@ -17,7 +17,7 @@ const CHOICES: InactiveDays[] = [2, 3, 7];
  * last three for the period). Staff see their own branch; Admin sees all of them and may choose one.
  */
 export function TicketsReportTab() {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'Admin';
   const [to, setTo] = useState(() => new Date());
@@ -36,7 +36,7 @@ export function TicketsReportTab() {
 
   const asOf = attention.data ? new Date(attention.data.asOfUtc).getTime() : Date.now();
   const idleDays = (last: string | null) => (last ? Math.max(0, Math.floor((asOf - new Date(last).getTime()) / DAY)) : 0);
-  const date = (value: string | null) => (value ? new Date(value).toLocaleDateString(language === 'bs' ? 'bs-BA' : 'en-GB') : '');
+  const date = (value: string | null) => (value ? format(new Date(value), 'dd.MM.yyyy') : '');
 
   return (
     <div className="space-y-6">

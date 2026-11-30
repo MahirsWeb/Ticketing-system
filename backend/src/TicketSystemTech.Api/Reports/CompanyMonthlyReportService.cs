@@ -10,6 +10,7 @@ using TicketSystemTech.Application.Reporting;
 using TicketSystemTech.Application.Sla;
 using TicketSystemTech.Domain.Enums;
 using TicketSystemTech.Infrastructure.Persistence;
+using TicketSystemTech.Infrastructure.Services;
 
 namespace TicketSystemTech.Api.Reports;
 
@@ -98,9 +99,10 @@ public sealed class CompanyMonthlyReportService : ICompanyMonthlyReportService
         var scope = "all";
         if (_currentUser.Role != UserRole.Admin)
         {
-            var own = _currentUser.DepartmentId;
-            listed = listed.Where(t => t.DepartmentId == own);
-            scope = own is { } d ? await _db.Departments.AsNoTracking().Where(x => x.Id == d).Select(x => x.Name).FirstOrDefaultAsync(ct) ?? "?" : "?";
+            var own = _currentUser.DepartmentIds;
+            listed = listed.InBranches(own);
+            var names = await _db.Departments.AsNoTracking().Where(x => own.Contains(x.Id)).OrderBy(x => x.Name).Select(x => x.Name).ToListAsync(ct);
+            scope = names.Count > 0 ? string.Join(", ", names) : "?";
         }
         var total = await listed.CountAsync(ct);
         var ordered = listed.OrderBy(t => t.CreatedAt).ThenBy(t => t.TicketNumber);

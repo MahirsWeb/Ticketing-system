@@ -3,6 +3,8 @@ export const userKeys = {
   all: ['users'] as const,
   /** The staff of a branch, or of a sub-branch of it, or all of them. */
   employees: (departmentId: string | null, subBranchId: string | null = null) => ['users', 'employees', departmentId, subBranchId] as const,
+  /** The administrators, who can be put on a ticket like an employee (only an administrator is shown them). */
+  admins: ['users', 'admins'] as const,
   /** The client found for one e-mail address (the sender of an e-mail a ticket is made from). */
   clientByEmail: (email: string) => ['users', 'client-by-email', email] as const,
   detail: (id: string) => ['users', 'detail', id] as const,

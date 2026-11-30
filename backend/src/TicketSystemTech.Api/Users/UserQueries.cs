@@ -14,6 +14,7 @@ using TicketSystemTech.Domain.Entities;
 using TicketSystemTech.Domain.Enums;
 using TicketSystemTech.Infrastructure.Identity;
 using TicketSystemTech.Infrastructure.Persistence;
+using TicketSystemTech.Infrastructure.Services;
 
 namespace TicketSystemTech.Api.Users;
 
@@ -61,13 +62,31 @@ public sealed class UserQueries : IUserQueries
         _links = links;
     }
 
+    /// <summary>The other branches of these people (the ones beyond the branch on the account), with names, by person. People who have none are not in it.</summary>
+    private async Task<Dictionary<Guid, List<UserBranchDto>>> ExtraBranchesOfAsync(IReadOnlyCollection<Guid> userIds, CancellationToken ct)
+    {
+        var ids = userIds.ToList();
+        var rows = await _db.UserBranches.AsNoTracking().Where(b => ids.Contains(b.UserId)).ToListAsync(ct);
+        if (rows.Count == 0) return new Dictionary<Guid, List<UserBranchDto>>();
+        var departments = rows.Select(r => r.DepartmentId).Distinct().ToList();
+        var subs = rows.Where(r => r.SubBranchId.HasValue).Select(r => r.SubBranchId!.Value).Distinct().ToList();
+        var departmentNames = await _db.Departments.AsNoTracking().Where(d => departments.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+        var subNames = await _db.SubBranches.AsNoTracking().Where(x => subs.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        return rows
+            .GroupBy(r => r.UserId)
+            .ToDictionary(g => g.Key, g => g
+                .Select(r => new UserBranchDto(r.DepartmentId, departmentNames.GetValueOrDefault(r.DepartmentId), r.SubBranchId, r.SubBranchId is { } sb ? subNames.GetValueOrDefault(sb) : null))
+                .OrderBy(x => x.DepartmentName).ToList());
+    }
+
     public async Task<Outcome<List<UserListItem>>> ListAsync(UserRole? role, Guid? companyId, Guid? departmentId, Guid? subBranchId, CancellationToken ct)
     {
         var query = _userManager.Users.AsQueryable();
         if (role.HasValue) query = query.Where(u => u.Role == role.Value);
         if (companyId.HasValue) query = query.Where(u => u.CompanyId == companyId.Value);
-        if (departmentId.HasValue) query = query.Where(u => u.DepartmentId == departmentId.Value);
-        if (subBranchId.HasValue) query = query.Where(u => u.SubBranchId == subBranchId.Value);
+        if (departmentId.HasValue) query = query.WorkingIn(_db, departmentId.Value);
+        if (subBranchId.HasValue)
+            query = query.Where(u => u.SubBranchId == subBranchId.Value || _db.UserBranches.Any(b => b.UserId == u.Id && b.SubBranchId == subBranchId.Value));
 
         // Clients are limited to those with a ticket in the employee's branch. Staff are limited to the employee's own branch
         // too, except when the caller asks about one specific branch (e.g. picking who to assign a ticket to after routing it
@@ -77,7 +96,7 @@ public sealed class UserQueries : IUserQueries
             var branchClients = await ClientVisibility.ClientsOfBranchAsync(_db, _currentUser, ct);
             query = departmentId.HasValue
                 ? query.Where(u => u.Role != UserRole.Client || branchClients.Contains(u.Id))
-                : query.VisibleTo(_currentUser, branchClients);
+                : query.VisibleTo(_currentUser, branchClients, await ClientVisibility.StaffAddedToMyBranchesAsync(_db, _currentUser, ct));
         }
 
         var users = await query.OrderBy(u => u.FirstName).ToListAsync(ct);
@@ -85,13 +104,14 @@ public sealed class UserQueries : IUserQueries
         var departmentNames = await _db.Departments.ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         var subBranchNames = await _db.SubBranches.ToDictionaryAsync(s => s.Id, s => s.Name, ct);
 
+        var extraOf = await ExtraBranchesOfAsync(users.Where(u => u.Role == UserRole.Employee).Select(u => u.Id).ToList(), ct);
         var result = users.Select(u => new UserListItem(
             u.Id, u.FirstName, u.LastName, u.Email!, u.Role.ToString(),
             u.CompanyId, u.CompanyId.HasValue && companyNames.TryGetValue(u.CompanyId.Value, out var n) ? n : null,
             u.PhoneNumber, u.IsActive, u.EmailConfirmed, u.CreatedAtUtc,
             u.DepartmentId, u.DepartmentId.HasValue && departmentNames.TryGetValue(u.DepartmentId.Value, out var dn) ? dn : null,
             u.SubBranchId, u.SubBranchId.HasValue && subBranchNames.TryGetValue(u.SubBranchId.Value, out var sn) ? sn : null,
-            _links.ToPublicUrl(u.ProfilePictureUrl), u.LastLoginAtUtc)).ToList();
+            _links.ToPublicUrl(u.ProfilePictureUrl), u.LastLoginAtUtc, extraOf.GetValueOrDefault(u.Id))).ToList();
 
         return Outcome<List<UserListItem>>.Ok(result);
     }
@@ -104,7 +124,7 @@ public sealed class UserQueries : IUserQueries
 
         // An employee sees the clients who have a ticket in their branch and the staff of their own branch; Admin sees everyone.
         var branchClients = await ClientVisibility.ClientsOfBranchAsync(_db, _currentUser, ct);
-        var scope = _userManager.Users.AsNoTracking().VisibleTo(_currentUser, branchClients);
+        var scope = _userManager.Users.AsNoTracking().VisibleTo(_currentUser, branchClients, await ClientVisibility.StaffAddedToMyBranchesAsync(_db, _currentUser, ct));
 
         var clientCount = await scope.CountAsync(u => u.Role == UserRole.Client, ct);
         var staffCount = await scope.CountAsync(u => u.Role != UserRole.Client, ct);
@@ -142,13 +162,14 @@ public sealed class UserQueries : IUserQueries
         var departmentNames = await _db.Departments.Where(d => departmentIdsOnPage.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
         var subBranchNames = await _db.SubBranches.Where(s => subBranchIdsOnPage.Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Name, ct);
 
+        var extraOnPage = await ExtraBranchesOfAsync(users.Where(u => u.Role == UserRole.Employee).Select(u => u.Id).ToList(), ct);
         var items = users.Select(u => new UserListItem(
             u.Id, u.FirstName, u.LastName, u.Email!, u.Role.ToString(),
             u.CompanyId, u.CompanyId.HasValue && companyNames.TryGetValue(u.CompanyId.Value, out var n) ? n : null,
             u.PhoneNumber, u.IsActive, u.EmailConfirmed, u.CreatedAtUtc,
             u.DepartmentId, u.DepartmentId.HasValue && departmentNames.TryGetValue(u.DepartmentId.Value, out var dn) ? dn : null,
             u.SubBranchId, u.SubBranchId.HasValue && subBranchNames.TryGetValue(u.SubBranchId.Value, out var sn) ? sn : null,
-            _links.ToPublicUrl(u.ProfilePictureUrl), u.LastLoginAtUtc)).ToList();
+            _links.ToPublicUrl(u.ProfilePictureUrl), u.LastLoginAtUtc, extraOnPage.GetValueOrDefault(u.Id))).ToList();
 
         return Outcome<UserPageDto>.Ok(new UserPageDto(items, page, pageSize, total, clientCount, staffCount));
     }
@@ -161,9 +182,11 @@ public sealed class UserQueries : IUserQueries
         // Branches are isolated: an employee may open staff of their own branch and clients who have a ticket in it.
         if (_currentUser.Role != UserRole.Admin)
         {
+            var mine = _currentUser.DepartmentIds.ToList();
             var allowed = u.Role == UserRole.Client
                 ? ClientVisibility.CanSeeClient(_db, _currentUser, u.Id)
-                : u.DepartmentId == _currentUser.DepartmentId;
+                : (u.DepartmentId.HasValue && mine.Contains(u.DepartmentId.Value))
+                  || await _db.UserBranches.AnyAsync(b => b.UserId == u.Id && mine.Contains(b.DepartmentId), ct);
             if (!allowed) return Outcome<UserListItem>.NotFound();
         }
 
@@ -181,7 +204,8 @@ public sealed class UserQueries : IUserQueries
             u.Id, u.FirstName, u.LastName, u.Email!, u.Role.ToString(),
             u.CompanyId, companyName, u.PhoneNumber, u.IsActive, u.EmailConfirmed, u.CreatedAtUtc,
             u.DepartmentId, departmentName, u.SubBranchId, subBranchName,
-            _links.ToPublicUrl(u.ProfilePictureUrl), u.LastLoginAtUtc));
+            _links.ToPublicUrl(u.ProfilePictureUrl), u.LastLoginAtUtc,
+            (await ExtraBranchesOfAsync(new[] { u.Id }, ct)).GetValueOrDefault(u.Id)));
     }
 
     public async Task<Outcome<ClientLookupResult>> LookupByEmailAsync(string email, CancellationToken ct)

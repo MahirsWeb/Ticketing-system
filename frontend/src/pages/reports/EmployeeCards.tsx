@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { employeeReportsApi } from '../../api/employeeReports';
 import { Button, Card, ErrorText } from '../../components/ui';
+import { MonthInput } from '../../components/DateInput';
 import { formatHours } from '../../lib/hours';
 import { useLanguage } from '../../i18n/LanguageContext';
 import type { DependencyDto, HoursDetailDto, HoursPeopleDto, SpecializationDto, SpecializationItemDto, WorkloadDto } from '../../types';
@@ -282,7 +283,7 @@ export function TimesheetCard({ userId }: { userId: string | undefined }) {
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm text-slate-700">
           {t('em_month')}
-          <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900" />
+          <MonthInput label={t('em_month')} value={month} onChange={setMonth} />
         </label>
         <Button variant="secondary" onClick={download} disabled={!userId || !month || busy}>
           {busy ? t('dash_exporting') : <><span aria-hidden>⬇</span> {t('em_download')}</>}

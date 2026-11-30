@@ -26,6 +26,15 @@ function task(sessions: { start: Date; end: Date | null }[], extra: Partial<Work
   };
 }
 
+/** The two moments of the correction, each a date (day, month, year) and a time, as the person sees them. */
+const shownTimes = () => {
+  const value = (label: string) => (screen.getByLabelText(label) as HTMLInputElement).value;
+  return {
+    start: `${value('Started date')} ${value('Started time')}`,
+    end: `${value('Ended date')} ${value('Ended time')}`,
+  };
+};
+
 function renderPanel(t: WorkTaskDetailDto, props: { currentUserId?: string; canManage?: boolean; onChanged?: (t: WorkTaskDetailDto) => void } = {}) {
   return renderWithQuery(
     <TaskDetailPanel task={t} currentUserId={props.currentUserId ?? 'u1'} canManage={props.canManage ?? true} onChanged={props.onChanged ?? (() => {})} />
@@ -65,9 +74,8 @@ describe('the task panel', () => {
     vi.mocked(workTasksApi.setTime).mockResolvedValue(task([]));
     renderPanel(task([{ start: local(9), end: local(10) }, { start: local(13), end: local(14) }]));
 
-    const [start, end] = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]'));
-    expect(start.value).toBe('2026-06-10T13:00'); // not 09:00, the start of the first session
-    expect(end.value).toBe('2026-06-10T14:00');
+    expect(shownTimes().start).toBe('10.06.2026 13:00'); // not 09:00, the start of the first session
+    expect(shownTimes().end).toBe('10.06.2026 14:00');
 
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -230,9 +238,8 @@ describe('the task panel', () => {
       const user = userEvent.setup();
       vi.mocked(workTasksApi.setTime).mockResolvedValue(task([]));
       renderPanel(task([{ start: local(9), end: local(10) }]));
-      const [, end] = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]'));
 
-      await user.clear(end);
+      await user.clear(screen.getByLabelText('Ended date'));
       await user.click(screen.getByRole('button', { name: 'Save' }));
 
       expect(workTasksApi.setTime).toHaveBeenCalledWith('task-1', local(9).toISOString(), null);
@@ -250,12 +257,11 @@ describe('the task panel', () => {
         );
       }
       renderWithQuery(<Swap />);
-      const [start, end] = Array.from(document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]'));
-      expect([start.value, end.value]).toEqual(['2026-06-10T09:00', '2026-06-10T10:00']);
+      expect(shownTimes()).toEqual({ start: '10.06.2026 09:00', end: '10.06.2026 10:00' });
 
       await user.click(screen.getByRole('button', { name: 'replace the task' }));
 
-      expect([start.value, end.value]).toEqual(['2026-06-10T11:00', '2026-06-10T12:00']);
+      expect(shownTimes()).toEqual({ start: '10.06.2026 11:00', end: '10.06.2026 12:00' });
     });
   });
 });

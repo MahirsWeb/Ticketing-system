@@ -1,4 +1,4 @@
-import { eachDayOfInterval, endOfMonth, endOfWeek, format, isAfter, isSameDay, startOfMonth, startOfWeek, startOfYear, subDays } from 'date-fns';
+import { eachDayOfInterval, endOfMonth, endOfWeek, endOfYear, format, isAfter, isSameDay, startOfMonth, startOfWeek, startOfYear, subDays, subMonths, subYears } from 'date-fns';
 import type { TranslationKey } from '../../i18n/translations';
 
 export function atStartOfDay(d: Date) {
@@ -19,8 +19,32 @@ export const PRESETS: { labelKey: TranslationKey; range: () => [Date, Date] }[] 
   { labelKey: 'common_yesterday', range: () => [subDays(new Date(), 1), subDays(new Date(), 1)] },
   { labelKey: 'range_thisWeek', range: () => [startOfWeek(new Date(), { weekStartsOn: 1 }), new Date()] },
   { labelKey: 'range_thisMonth', range: () => [startOfMonth(new Date()), new Date()] },
+  { labelKey: 'range_lastMonth', range: () => [startOfMonth(subMonths(new Date(), 1)), endOfMonth(subMonths(new Date(), 1))] },
   { labelKey: 'range_thisYear', range: () => [startOfYear(new Date()), new Date()] },
+  { labelKey: 'range_lastYear', range: () => [startOfYear(subYears(new Date(), 1)), endOfYear(subYears(new Date(), 1))] },
 ];
+
+/**
+ * The four ways to take a whole month or a whole year in one click, for the month and year that the calendar is showing: the month or the year
+ * itself (a month or a year that has not ended yet is taken up to today), and from its first day until today. Nothing is offered for a month or a year
+ * that has not begun.
+ */
+export function quickRanges(shown: Date, now = new Date()): { key: 'wholeMonth' | 'monthToToday' | 'wholeYear' | 'yearToToday'; range: [Date, Date] }[] {
+  const upToToday = (end: Date) => (isAfter(end, now) ? now : end);
+  const out: { key: 'wholeMonth' | 'monthToToday' | 'wholeYear' | 'yearToToday'; range: [Date, Date] }[] = [];
+  const monthStart = startOfMonth(shown);
+  if (!isAfter(monthStart, now)) {
+    out.push({ key: 'wholeMonth', range: [monthStart, upToToday(endOfMonth(shown))] });
+    out.push({ key: 'monthToToday', range: [monthStart, now] });
+  }
+  const yearStart = startOfYear(shown);
+  if (!isAfter(yearStart, now)) {
+    out.push({ key: 'wholeYear', range: [yearStart, upToToday(endOfYear(shown))] });
+    out.push({ key: 'yearToToday', range: [yearStart, now] });
+  }
+  // Two that name the same days (January begins its year; the month that is not over is taken up to today either way) are one button.
+  return out.filter((q, i) => !out.slice(0, i).some((p) => isSameDay(p.range[0], q.range[0]) && isSameDay(p.range[1], q.range[1])));
+}
 
 export const WEEKDAY_KEYS: TranslationKey[] = ['weekday_mo', 'weekday_tu', 'weekday_we', 'weekday_th', 'weekday_fr', 'weekday_sa', 'weekday_su'];
 export const MONTH_KEYS: TranslationKey[] = [

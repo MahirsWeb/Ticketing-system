@@ -45,7 +45,7 @@ public class NotifierTests
     }
 
     private static ApplicationUser Person(string first, string last) =>
-        new() { Id = Guid.NewGuid(), FirstName = first, LastName = last, Email = $"{first.ToLowerInvariant()}@example.test" };
+        new() { Id = Guid.NewGuid(), FirstName = first, LastName = last, Role = UserRole.Employee, Email = $"{first.ToLowerInvariant()}@example.test" };
 
     private static readonly Ticket Ticket = new() { Id = Guid.NewGuid(), TicketNumber = "100123", Title = "Printer ne radi" };
 

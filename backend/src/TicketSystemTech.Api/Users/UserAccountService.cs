@@ -91,9 +91,12 @@ public sealed class UserAccountService : IUserAccountService
             subBranchId = request.SubBranchId;
         }
 
+        var (extra, extraError) = await CheckExtraBranchesAsync(request.Role, request.DepartmentId, request.ExtraBranches);
+        if (extraError is not null) return Outcome<CreatedUserResponse>.Invalid(extraError);
+
         return await CreateUserInternalAsync(request.FirstName, request.LastName, request.Email, request.Role, companyId: null,
             departmentId: request.Role == UserRole.Employee ? request.DepartmentId : null,
-            subBranchId: subBranchId);
+            subBranchId: subBranchId, extraBranches: extra);
     }
 
     public async Task<Outcome<CreatedUserResponse>> CreateClientAsync(CreateClientRequest request)
@@ -118,10 +121,7 @@ public sealed class UserAccountService : IUserAccountService
         {
             if (user.Role != UserRole.Client) return Outcome<CreatedUserResponse>.Forbidden();
 
-            var departmentId = _currentUser.DepartmentId;
-            var hasTicketInMyBranch = departmentId is not null &&
-                await _db.Tickets.AnyAsync(t => t.ClientId == user.Id && t.DepartmentId == departmentId);
-            if (!hasTicketInMyBranch) return Outcome<CreatedUserResponse>.Forbidden();
+            if (!ClientVisibility.CanSeeClient(_db, _currentUser, user.Id)) return Outcome<CreatedUserResponse>.Forbidden();
         }
 
         var tempPassword = _tempPasswordGenerator.Generate();
@@ -191,16 +191,35 @@ public sealed class UserAccountService : IUserAccountService
             subBranchId = request.SubBranchId;
         }
 
-        // Captured before the change: a staff member who leaves their role, branch or sub-branch can no longer be
-        // the assignee of the tickets they were working there.
+        var (askedExtra, extraError) = await CheckExtraBranchesAsync(request.Role, departmentId, request.ExtraBranches);
+        if (extraError is not null) return Outcome<Done>.Invalid(extraError);
+
+        // Captured before the change: a staff member who leaves their role, or a branch (or changes their sub-branch in it), can no longer be
+        // the assignee of the tickets they were working there. With several branches that is only the tickets of the branch they left: those of
+        // the others they still work in stay theirs.
         var wasEmployee = user.Role == UserRole.Employee;
-        var movedAway = wasEmployee && (request.Role != UserRole.Employee || user.DepartmentId != departmentId || user.SubBranchId != subBranchId);
+        var before = await _db.BranchesOfAsync(user);
+        var currentExtra = await _db.UserBranches.Where(b => b.UserId == user.Id).ToListAsync();
+        var after = new List<(Guid DepartmentId, Guid? SubBranchId)>();
+        if (request.Role == UserRole.Employee)
+        {
+            after.Add((departmentId!.Value, subBranchId));
+            after.AddRange(askedExtra is null
+                ? currentExtra.Where(b => b.DepartmentId != departmentId).Select(b => (b.DepartmentId, b.SubBranchId))
+                : askedExtra.Select(b => (b.DepartmentId, b.SubBranchId)));
+        }
+        // An administrator can be on tickets and tasks as well, so leaving that role lets go of them like leaving the employee's does.
+        var leftRole = (wasEmployee && request.Role != UserRole.Employee) || (user.Role == UserRole.Admin && request.Role != UserRole.Admin);
+        var branchesGone = before.Where(b => !after.Contains(b)).Select(b => b.DepartmentId).Distinct().ToList();
+        var movedAway = leftRole || (wasEmployee && branchesGone.Count > 0);
         // Tasks belong to a branch: they are handed back when the person leaves the branch or the role, not for a move between its sub-branches.
-        var leftBranchOrRole = wasEmployee && (request.Role != UserRole.Employee || user.DepartmentId != departmentId);
+        var branchesLeftForGood = before.Select(b => b.DepartmentId).Distinct().Where(d => after.All(a => a.DepartmentId != d)).ToList();
+        var leftBranchOrRole = leftRole || (wasEmployee && branchesLeftForGood.Count > 0);
 
         _db.Audit(_currentUser.UserId, "UserUpdated", nameof(ApplicationUser), user.Id,
             $"Role: {user.Role} -> {request.Role}; branch: {user.DepartmentId?.ToString() ?? "-"} -> {departmentId?.ToString() ?? "-"}; " +
-            $"sub-branch: {user.SubBranchId?.ToString() ?? "-"} -> {subBranchId?.ToString() ?? "-"}; company: {user.CompanyId?.ToString() ?? "-"} -> {companyId?.ToString() ?? "-"}");
+            $"sub-branch: {user.SubBranchId?.ToString() ?? "-"} -> {subBranchId?.ToString() ?? "-"}; company: {user.CompanyId?.ToString() ?? "-"} -> {companyId?.ToString() ?? "-"}; " +
+            $"other branches: {string.Join(", ", before.Skip(user.DepartmentId.HasValue ? 1 : 0).Select(b => b.DepartmentId))} -> {string.Join(", ", after.Skip(1).Select(b => b.DepartmentId))}");
 
         user.FirstName = request.FirstName;
         user.LastName = request.LastName;
@@ -208,6 +227,19 @@ public sealed class UserAccountService : IUserAccountService
         user.CompanyId = companyId;
         user.DepartmentId = departmentId;
         user.SubBranchId = subBranchId;
+        // The other branches: what was asked for. Nothing asked leaves them as they are, except that the new main branch is no longer one of them,
+        // and that a person who is no longer an employee has none.
+        var wanted = request.Role != UserRole.Employee
+            ? new List<UserBranchInput>()
+            : askedExtra ?? currentExtra.Where(b => b.DepartmentId != departmentId).Select(b => new UserBranchInput(b.DepartmentId, b.SubBranchId)).ToList();
+        foreach (var row in currentExtra)
+        {
+            var kept = wanted.FirstOrDefault(w => w.DepartmentId == row.DepartmentId);
+            if (kept is null) _db.UserBranches.Remove(row);
+            else row.SubBranchId = kept.SubBranchId;
+        }
+        foreach (var added in wanted.Where(w => currentExtra.All(r => r.DepartmentId != w.DepartmentId)))
+            _db.UserBranches.Add(new UserBranch { UserId = user.Id, DepartmentId = added.DepartmentId, SubBranchId = added.SubBranchId });
 
         // The tickets are released BEFORE the person is saved. The release saves what is pending in the same context, the changes to this
         // person included, so either both happen or neither does: if a ticket in use by someone else makes the save fail (a 409), nothing
@@ -215,10 +247,10 @@ public sealed class UserAccountService : IUserAccountService
         IReadOnlyList<TaskAssignedEvent> handedBack = Array.Empty<TaskAssignedEvent>();
         if (movedAway)
         {
-            await _assignments.ReleaseLiveTicketsAsync(user.Id, "moved to a different role or branch", _currentUser.UserId);
+            await _assignments.ReleaseLiveTicketsAsync(user.Id, "moved to a different role or branch", _currentUser.UserId, leftRole ? null : branchesGone);
             await _db.EndRunningTaskSessionsAsync(null, user.Id, UtcNow); // their task timers stop too, not just ticket work
             if (leftBranchOrRole)
-                handedBack = await _db.HandBackOpenTasksAsync(_notifier, user.Id, _currentUser.UserId, "owner moved to a different role or branch");
+                handedBack = await _db.HandBackOpenTasksAsync(_notifier, user.Id, _currentUser.UserId, "owner moved to a different role or branch", leftRole ? null : branchesLeftForGood);
         }
         var saved = await _userManager.UpdateAsync(user);
         if (!saved.Succeeded) return Outcome<Done>.Invalid(string.Join(" ", saved.Errors.Select(e => e.Description)));
@@ -265,7 +297,7 @@ public sealed class UserAccountService : IUserAccountService
         // Someone who can no longer work must not keep owning live tickets. Released first and saved together with the person (see
         // UpdateUser): a failure leaves the account as it was instead of inactive with its tickets still on it.
         IReadOnlyList<TaskAssignedEvent> handedBack = Array.Empty<TaskAssignedEvent>();
-        if (!isActive && user.Role == UserRole.Employee)
+        if (!isActive && user.Role is UserRole.Employee or UserRole.Admin)
         {
             await _assignments.ReleaseLiveTicketsAsync(user.Id, "account deactivated", _currentUser.UserId);
             await _db.EndRunningTaskSessionsAsync(null, user.Id, UtcNow); // a deactivated person's running task timer must stop
@@ -279,7 +311,28 @@ public sealed class UserAccountService : IUserAccountService
         return Outcome<Done>.Ok(Done.Value);
     }
 
-    private async Task<Outcome<CreatedUserResponse>> CreateUserInternalAsync(string firstName, string lastName, string email, UserRole role, Guid? companyId, Guid? departmentId, Guid? subBranchId)
+    /// <summary>
+    /// The other branches an employee works in, checked: only an employee has any, each is a branch that exists and is switched on, none is the main
+    /// one or is named twice, and a branch that has sub-branches comes with the person's sub-branch in it. Null means the request said nothing about them.
+    /// </summary>
+    private async Task<(List<UserBranchInput>? Branches, string? Error)> CheckExtraBranchesAsync(UserRole role, Guid? homeBranchId, List<UserBranchInput>? asked)
+    {
+        if (asked is null) return (null, null);
+        if (role != UserRole.Employee) return (new List<UserBranchInput>(), null); // an administrator reaches every branch already; a client has none
+        var seen = new HashSet<Guid>();
+        foreach (var branch in asked)
+        {
+            if (branch.DepartmentId == homeBranchId) return (null, "The main branch is not listed again among the other branches.");
+            if (!seen.Add(branch.DepartmentId)) return (null, "A branch is listed twice.");
+            if (!await _db.Departments.AnyAsync(d => d.Id == branch.DepartmentId && d.IsActive)) return (null, "Branch not found.");
+            var subBranchError = await _branches.ValidateSubBranchAsync(branch.DepartmentId, branch.SubBranchId);
+            if (subBranchError is not null) return (null, subBranchError);
+        }
+        return (asked.ToList(), null);
+    }
+
+    private async Task<Outcome<CreatedUserResponse>> CreateUserInternalAsync(string firstName, string lastName, string email, UserRole role, Guid? companyId, Guid? departmentId, Guid? subBranchId,
+        List<UserBranchInput>? extraBranches = null)
     {
         var existing = await _userManager.FindByEmailAsync(email);
         if (existing is not null)
@@ -312,7 +365,10 @@ public sealed class UserAccountService : IUserAccountService
         if (!result.Succeeded)
             return Outcome<CreatedUserResponse>.Invalid(string.Join(" ", result.Errors.Select(e => e.Description)));
 
-        _db.Audit(_currentUser.UserId, "UserCreated", nameof(ApplicationUser), user.Id, $"Role: {role}");
+        foreach (var branch in extraBranches ?? new List<UserBranchInput>())
+            _db.UserBranches.Add(new UserBranch { UserId = user.Id, DepartmentId = branch.DepartmentId, SubBranchId = branch.SubBranchId });
+        _db.Audit(_currentUser.UserId, "UserCreated", nameof(ApplicationUser), user.Id,
+            extraBranches is { Count: > 0 } ? $"Role: {role}; other branches: {string.Join(", ", extraBranches.Select(b => b.DepartmentId))}" : $"Role: {role}");
         var invitation = AccountMessages.Invite(firstName, email, tempPassword, _tempPasswordOptions.ValidityMinutes, $"{_frontendOptions.BaseUrl}/login", creatorLanguage);
         _db.StageEmail(email, invitation.Subject, invitation.Html);
         await _db.SaveChangesAsync();

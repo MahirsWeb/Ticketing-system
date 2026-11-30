@@ -26,7 +26,8 @@ public record UserSummary(
     Guid? DepartmentId,
     string? DepartmentName,
     Guid? SubBranchId,
-    string? SubBranchName
+    string? SubBranchName,
+    List<UserBranchDto>? ExtraBranches = null // the other branches an employee works in (the one above is the main one)
 );
 
 public record SetNewPasswordRequest(

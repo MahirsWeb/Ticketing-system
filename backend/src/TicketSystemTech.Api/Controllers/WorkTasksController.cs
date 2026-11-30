@@ -10,16 +10,14 @@ namespace TicketSystemTech.Api.Controllers;
 /// <summary>
 /// Informal work items ("tasks") that staff hand to each other alongside ticket work — e.g. "check the
 /// Bingo contract data". Employees create, assign and reassign these among themselves within their own
-/// branch. Admin can also create/assign one into any branch, but otherwise only has read-only visibility
-/// (no reassigning or timer control on tasks already in progress); clients have no access at all.
+/// branch. An administrator can do everything an employee can (and can also create/assign one into any branch,
+/// and be given one); only an administrator gives a task to an administrator. Clients have no access at all.
 /// </summary>
 [ApiController]
 [Route("api/work-tasks")]
 [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Employee)}")]
 public class WorkTasksController : ControllerBase
 {
-    private const string StaffOnly = nameof(UserRole.Employee);
-
     private readonly IWorkTaskQueries _queries;
     private readonly IWorkTaskService _tasks;
 
@@ -31,7 +29,6 @@ public class WorkTasksController : ControllerBase
 
     /// <summary>Staff hand tasks to a colleague in their own branch; Admin may create and assign one into any branch.</summary>
     [HttpPost]
-    [Authorize(Roles = $"{StaffOnly},{nameof(UserRole.Admin)}")]
     public async Task<ActionResult<WorkTaskDetailDto>> Create(CreateWorkTaskRequest request) =>
         this.ToActionResult(await _tasks.CreateAsync(request));
 
@@ -49,7 +46,6 @@ public class WorkTasksController : ControllerBase
 
     /// <summary>Hands the task off to someone else in the same branch. Every handoff is recorded in the assignment history.</summary>
     [HttpPost("{id:guid}/reassign")]
-    [Authorize(Roles = StaffOnly)]
     public async Task<ActionResult<WorkTaskDetailDto>> Reassign(Guid id, ReassignWorkTaskRequest request) =>
         this.ToActionResult(await _tasks.ReassignAsync(id, request));
 
@@ -60,7 +56,6 @@ public class WorkTasksController : ControllerBase
     /// stretch longer than a day.
     /// </summary>
     [HttpPatch("{id:guid}/time")]
-    [Authorize(Roles = StaffOnly)]
     public async Task<ActionResult<WorkTaskDetailDto>> SetTime(Guid id, SetWorkTaskTimeRequest request) =>
         this.ToActionResult(await _tasks.SetTimeAsync(id, request));
 
@@ -69,12 +64,10 @@ public class WorkTasksController : ControllerBase
     /// doing the work — can start/stop it.
     /// </summary>
     [HttpPost("{id:guid}/start")]
-    [Authorize(Roles = StaffOnly)]
     public async Task<ActionResult<WorkTaskDetailDto>> Start(Guid id) =>
         this.ToActionResult(await _tasks.StartAsync(id));
 
     [HttpPost("{id:guid}/stop")]
-    [Authorize(Roles = StaffOnly)]
     public async Task<ActionResult<WorkTaskDetailDto>> Stop(Guid id) =>
         this.ToActionResult(await _tasks.StopAsync(id));
 

@@ -13,8 +13,8 @@ public static class WorkSessionRules
     /// Returns why the session cannot be saved, or null if it can. <paramref name="others"/> are the ticket's other sessions
     /// (leave out the one being edited). <paramref name="longest"/>, when given, caps how long one finished session may be; <paramref name="subject"/> is
     /// the word used in the messages ("ticket" or "task").
-    /// Sessions of one ticket may not overlap: one person works a ticket at a time, so an
-    /// overlap would be counted twice. That also means a ticket has at most one running session.
+    /// <paramref name="others"/> are the sessions of the SAME person on the same ticket: one person works a ticket at a time, so an overlap would be
+    /// counted twice. That also means a person has at most one running session on a ticket. Two people on the same ticket may work at the same time.
     /// </summary>
     public static string? Validate(DateTime startedAtUtc, DateTime? endedAtUtc, DateTime nowUtc, IEnumerable<Span> others,
         TimeSpan? longest = null, string subject = "ticket")

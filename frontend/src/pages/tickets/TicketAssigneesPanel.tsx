@@ -1,17 +1,24 @@
 import { useState } from 'react';
-import { useEmployees } from '../../api/userQueries';
+import { useAssignable } from '../../api/userQueries';
+import { useAuthStore } from '../../store/authStore';
+import { personName } from '../../lib/personName';
 import { ticketsApi } from '../../api/tickets';
 import { messageOf } from '../../lib/messageOf';
 import type { TicketDetailDto } from '../../types';
 import { Button, ErrorText, Select } from '../../components/ui';
 import { useLanguage } from '../../i18n/LanguageContext';
 
-/// Lets staff add a co-assignee (e.g. a second person who resolved a different part of the ticket) or remove one.
+/// Co-assignees (e.g. a second person who resolved a different part of the ticket): an administrator and the person the ticket is assigned to add them,
+/// and only an administrator takes anybody off.
 export function TicketAssigneesPanel({ ticket, onChanged }: { ticket: TicketDetailDto; onChanged: (t: TicketDetailDto) => void }) {
   const { t } = useLanguage();
   // The staff of the branch (or sub-branch) the ticket is in. Another branch is another list, so the answer for the one the ticket was in before is
   // never offered for the one it is in now; nothing is asked for while the ticket is in no branch.
-  const colleagues = useEmployees({ departmentId: ticket.departmentId ?? undefined, subBranchId: ticket.subBranchId ?? undefined, enabled: !!ticket.departmentId });
+  const colleagues = useAssignable({ departmentId: ticket.departmentId ?? undefined, subBranchId: ticket.subBranchId ?? undefined, enabled: !!ticket.departmentId });
+  const user = useAuthStore((s) => s.user);
+  const isAdmin = user?.role === 'Admin';
+  // A ticket nobody is on may be given its first person by any staff who reach it.
+  const canAdd = isAdmin || !ticket.assignedToUserId || ticket.assignedToUserId === user?.id;
   const [selectedUserId, setSelectedUserId] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,23 +63,25 @@ export function TicketAssigneesPanel({ ticket, onChanged }: { ticket: TicketDeta
           <span key={a.userId} className="flex items-center gap-1 rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-700">
             {a.name}
             <span className="text-[10px] font-semibold uppercase text-slate-600">{a.userId === ticket.assignedToUserId ? t('assignee_worksOnIt') : t('assignee_helps')}</span>
-            <button type="button" aria-label={t('assignee_remove', { name: a.name })} disabled={busy} onClick={() => handleRemove(a.userId)} className="font-bold text-slate-600 hover:text-red-600">
-              ×
-            </button>
+            {isAdmin && (
+              <button type="button" aria-label={t('assignee_remove', { name: a.name })} disabled={busy} onClick={() => handleRemove(a.userId)} className="font-bold text-slate-600 hover:text-red-600">
+                ×
+              </button>
+            )}
           </span>
         ))}
       </div>
       {ticket.assignees.length > 1 && (
         <p className="mt-1 text-xs text-slate-600">{t('assignee_helperNote')}</p>
       )}
-      {available.length > 0 && (
+      {canAdd && available.length > 0 && (
         <div className="mt-2 flex items-center gap-2">
           <div className="w-52">
             <Select aria-label={t('assignee_addAria')} value={selectedUserId} onChange={(e) => setSelectedUserId(e.target.value)} className="text-xs">
               <option value="">{t('assignee_addOption')}</option>
               {available.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.firstName} {u.lastName}
+                  {personName(u)}
                 </option>
               ))}
             </Select>

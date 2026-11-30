@@ -99,7 +99,7 @@ public sealed class BranchService : IBranchService
         // A ticket without a branch is treated as "unrouted" and is visible to every employee, and a staff member without a
         // branch is lost to every list. Both used to be what the database did when the branch was deleted (ON DELETE SET NULL);
         // now it refuses (RESTRICT), and these checks say why in words.
-        var staffCount = await _db.Users.CountAsync(u => u.DepartmentId == id);
+        var staffCount = await _db.Users.CountAsync(u => u.DepartmentId == id) + await _db.UserBranches.CountAsync(b => b.DepartmentId == id);
         if (staffCount > 0)
             return Outcome<Done>.Invalid($"This branch still has {staffCount} staff member(s). Move or remove them first.");
 

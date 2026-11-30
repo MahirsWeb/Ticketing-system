@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import CompaniesPage from './CompaniesPage';
 import { queryClient } from '../../api/queryClient';
 import { renderWithQuery } from '../../test/renderWithQuery';
-import { installCompaniesBackend, newCompaniesState, type CompaniesState } from '../../test/fakeCompaniesApi';
+import { company, installCompaniesBackend, newCompaniesState, type CompaniesState } from '../../test/fakeCompaniesApi';
 
 vi.mock('../../api/client', () => ({ apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn() } }));
 
@@ -45,6 +45,34 @@ describe('the companies page', () => {
       expect(within(links[0]).getByText('Active')).toBeInTheDocument();
       expect(within(links[2]).getByText('Inactive')).toBeInTheDocument();
       expect(within(links[1]).queryByText(/·/)).not.toBeInTheDocument();
+    });
+
+    it('narrows the list as the name is typed, without asking the server again, and ignores the case and the marks on the letters', async () => {
+      const user = userEvent.setup();
+      renderPage({ ...newCompaniesState(), companies: [company('c1', 'Žitoprerada Šamac', { address: 'Titova 1' }), company('c2', 'Mlin Doboj'), company('c3', 'Acme d.o.o.')] });
+      await screen.findByText('Mlin Doboj');
+      const asked = server.sent('GET', /\/api\/companies$/).length;
+
+      await user.type(screen.getByLabelText('Search companies'), 'ZITO');
+
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+      expect(screen.getByText('Žitoprerada Šamac')).toBeInTheDocument();
+      expect(screen.queryByText('Mlin Doboj')).not.toBeInTheDocument();
+      expect(server.sent('GET', /\/api\/companies$/)).toHaveLength(asked);
+    });
+
+    it('finds a company by its address as well, and says so when none matches', async () => {
+      const user = userEvent.setup();
+      renderPage({ ...newCompaniesState(), companies: [company('c1', 'Alfa', { address: 'Titova 1' }), company('c2', 'Beta')] });
+      await screen.findByText('Beta');
+
+      await user.type(screen.getByLabelText('Search companies'), 'titova');
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+
+      await user.clear(screen.getByLabelText('Search companies'));
+      await user.type(screen.getByLabelText('Search companies'), 'nothing like it');
+      expect(screen.queryAllByRole('link')).toHaveLength(0);
+      expect(screen.getByText('No company matches the search.')).toBeInTheDocument();
     });
 
     it('says so when there are no companies', async () => {

@@ -50,6 +50,24 @@ public record CloseTicketRequest(
     [Required, MaxLength(Limits.ResolutionSummary)] string ResolutionSummary
 );
 
+/// <summary>
+/// A correction of a ticket by staff. Title and description are always sent (what they are now). The rest is changed only when it is sent: a field left out stays as it is.
+/// Priority and due date belong to an opened ticket; a new one has none yet.
+/// </summary>
+public record UpdateTicketRequest(
+    [Required, MaxLength(300)] string Title,
+    [Required, MaxLength(Limits.HtmlBody)] string Description,
+    TicketPriority? Priority,
+    DateTime? DueDateUtc,
+    Guid? HelpTopicId,
+    Guid? CategoryId // Internal-only classification, staff/Admin.
+);
+
+/// <summary>The new text of a reply or note that its author (or an administrator) is correcting.</summary>
+public record EditTicketMessageRequest(
+    [Required, MaxLength(Limits.HtmlBody)] string BodyHtml
+);
+
 public record AddTicketMessageRequest(
     [Required] MessageType Type,
     [Required, MaxLength(Limits.HtmlBody)] string BodyHtml
@@ -63,10 +81,12 @@ public record AddTicketAssigneeRequest(
     [Required] Guid UserId
 );
 
-/// <summary>One stretch of work on a ticket. No end means it is still running.</summary>
+/// <summary>One stretch of work on a ticket. No end means it is still running. <c>UserId</c> is whose work it is: left out, it is the sender's own
+/// (or, for an administrator who is not on the ticket, the person it is assigned to); an administrator may name anybody on the ticket.</summary>
 public record WorkSessionRequest(
     [Required] DateTime? StartedAtUtc,
-    DateTime? EndedAtUtc
+    DateTime? EndedAtUtc,
+    Guid? UserId = null
 );
 
 public record TicketListItem(
@@ -106,7 +126,9 @@ public record TicketMessageDto(
     Guid AuthorId,
     string AuthorName,
     DateTime CreatedAt,
-    List<TicketAttachmentDto> Attachments
+    List<TicketAttachmentDto> Attachments,
+    DateTime? EditedAtUtc = null, // when the text was last corrected; null while it is as first written
+    bool CanEdit = false // whether the person asking may correct this entry (its author, or an administrator, on a ticket that is not closed)
 );
 
 public record TicketAssigneeDto(Guid UserId, string Name);

@@ -104,24 +104,92 @@ public class WorkSessionTests : IAsyncLifetime
         Assert.Empty(Sessions(detail));
     }
 
-    // ---------------- the helper has no sessions ----------------
+    // ---------------- everybody on the ticket logs their own time ----------------
 
     [SqlFact]
-    public async Task Whoever_logs_the_time_it_is_the_main_workers_never_the_helpers()
+    public async Task Everybody_on_the_ticket_logs_their_own_time_the_one_it_is_assigned_to_and_the_helper()
     {
         var ticket = await NewTicketAsync(_world.EmpA1, _world.EmpA2); // EmpA1 works it, EmpA2 helps
 
-        Assert.Equal(200, (await AddSession(_world.EmpA2, ticket, Yesterday(9), Yesterday(10))).Code); // the helper types it in
-        Assert.Equal(200, (await AddSession(_world.Admin, ticket, Yesterday(11), Yesterday(12))).Code); // so does an admin
+        Assert.Equal(200, (await AddSession(_world.EmpA2, ticket, Yesterday(9), Yesterday(10))).Code); // the helper types in their own
+        Assert.Equal(200, (await AddSession(_world.EmpA1, ticket, Yesterday(9), Yesterday(10))).Code); // at the same time: two people may work one ticket together
 
         var stored = await StoredSessions(ticket);
         Assert.Equal(2, stored.Count);
-        Assert.All(stored, s => Assert.Equal(_world.EmpA1.Id, s.UserId));
-        Assert.DoesNotContain(stored, s => s.UserId == _world.EmpA2.Id);
+        Assert.Contains(stored, s => s.UserId == _world.EmpA1.Id);
+        Assert.Contains(stored, s => s.UserId == _world.EmpA2.Id);
     }
 
     [SqlFact]
-    public async Task The_timeline_shows_the_main_worker_on_the_ticket_and_not_the_helper()
+    public async Task One_person_still_cannot_work_a_ticket_twice_at_the_same_moment()
+    {
+        var ticket = await NewTicketAsync(_world.EmpA1, _world.EmpA2);
+        Assert.Equal(200, (await AddSession(_world.EmpA2, ticket, Yesterday(9), Yesterday(11))).Code);
+
+        var overlapping = await AddSession(_world.EmpA2, ticket, Yesterday(10), Yesterday(12));
+
+        Assert.Equal(400, overlapping.Code);
+        Assert.Contains("overlaps", overlapping.Text);
+    }
+
+    [SqlFact]
+    public async Task Somebody_who_is_not_on_the_ticket_cannot_log_time_on_it_but_an_administrator_logs_for_anybody_who_is()
+    {
+        var ticket = await NewTicketAsync(_world.EmpA1); // EmpA2 is a colleague of the branch, not on it
+
+        Assert.Equal(403, (await AddSession(_world.EmpA2, ticket, Yesterday(9), Yesterday(10))).Code);
+        Assert.Equal(403, (await _world.Post(_world.EmpA1, $"/api/tickets/{ticket}/work-sessions",
+            new { startedAtUtc = Yesterday(9), endedAtUtc = Yesterday(10), userId = _world.EmpA2.Id })).Code); // nor does the main worker log for somebody else
+
+        var forEmpA1 = await _world.Post(_world.Admin, $"/api/tickets/{ticket}/work-sessions",
+            new { startedAtUtc = Yesterday(9), endedAtUtc = Yesterday(10), userId = _world.EmpA1.Id });
+        var forStranger = await _world.Post(_world.Admin, $"/api/tickets/{ticket}/work-sessions",
+            new { startedAtUtc = Yesterday(11), endedAtUtc = Yesterday(12), userId = _world.EmpA2.Id });
+
+        Assert.Equal(200, forEmpA1.Code);
+        Assert.Equal(400, forStranger.Code); // a person who is not on the ticket
+        Assert.Equal(_world.EmpA1.Id, Assert.Single(await StoredSessions(ticket)).UserId);
+    }
+
+    [SqlFact]
+    public async Task An_administrator_who_is_not_on_the_ticket_logs_for_the_person_it_is_assigned_to_when_nobody_is_named()
+    {
+        var ticket = await NewTicketAsync(_world.EmpA1, _world.EmpA2);
+
+        Assert.Equal(200, (await AddSession(_world.Admin, ticket, Yesterday(9), Yesterday(10))).Code);
+
+        Assert.Equal(_world.EmpA1.Id, Assert.Single(await StoredSessions(ticket)).UserId);
+    }
+
+    [SqlFact]
+    public async Task An_administrator_on_the_ticket_logs_their_own_time_by_default()
+    {
+        var ticket = await NewTicketAsync(_world.EmpA1, _world.Admin);
+
+        Assert.Equal(200, (await AddSession(_world.Admin, ticket, Yesterday(9), Yesterday(10))).Code);
+
+        Assert.Equal(_world.Admin.Id, Assert.Single(await StoredSessions(ticket)).UserId);
+    }
+
+    [SqlFact]
+    public async Task Everybody_changes_their_own_time_and_only_an_administrator_changes_anybody_elses()
+    {
+        var ticket = await NewTicketAsync(_world.EmpA1, _world.EmpA2);
+        await AddSession(_world.EmpA2, ticket, Yesterday(9), Yesterday(10));
+        var helpers = Assert.Single(await StoredSessions(ticket));
+        string Url() => $"/api/tickets/{ticket}/work-sessions/{helpers.Id}";
+        var body = new { startedAtUtc = Yesterday(9), endedAtUtc = Yesterday(11) };
+
+        // the person the ticket is assigned to answers for the ticket, not for the hours of the person who helps
+        Assert.Equal(403, (await _world.Send(_world.EmpA1, HttpMethod.Put, Url(), body)).Code);
+        Assert.Equal(403, (await _world.Send(_world.EmpA1, HttpMethod.Delete, Url())).Code);
+        Assert.Equal(200, (await _world.Send(_world.EmpA2, HttpMethod.Put, Url(), body)).Code);
+        Assert.Equal(200, (await _world.Send(_world.Admin, HttpMethod.Put, Url(), new { startedAtUtc = Yesterday(9), endedAtUtc = Yesterday(10, 30) })).Code);
+        Assert.Equal(_world.EmpA2.Id, Assert.Single(await StoredSessions(ticket)).UserId); // still the helper's time
+    }
+
+    [SqlFact]
+    public async Task The_timeline_shows_the_ones_who_logged_time_on_the_ticket_and_not_a_helper_who_did_not()
     {
         var ticket = await NewTicketAsync(_world.EmpA1, _world.EmpA2);
         await AddSession(_world.EmpA1, ticket, Yesterday(9), Yesterday(10));
@@ -212,9 +280,9 @@ public class WorkSessionTests : IAsyncLifetime
         Assert.Equal(Yesterday(10), kept.End);
     }
 
-    // ... but the person the ticket is assigned to NOW answers for it, so they may correct what an earlier assignee logged.
+    // The person the ticket is assigned to NOW answers for the ticket, but not for the hours somebody else logged: only that person and an administrator change them.
     [SqlFact]
-    public async Task The_person_the_ticket_is_assigned_to_now_may_correct_what_an_earlier_assignee_logged()
+    public async Task The_person_the_ticket_is_assigned_to_now_cannot_correct_what_an_earlier_assignee_logged_but_an_administrator_can()
     {
         var ticket = await NewTicketAsync(_world.EmpA1);
         await AddSession(_world.EmpA1, ticket, Yesterday(9), Yesterday(10));
@@ -226,9 +294,12 @@ public class WorkSessionTests : IAsyncLifetime
             return await db.SaveChangesAsync();
         });
 
-        var changed = await _world.Send(_world.EmpA2, HttpMethod.Put, $"/api/tickets/{ticket}/work-sessions/{session.Id}",
+        var refused = await _world.Send(_world.EmpA2, HttpMethod.Put, $"/api/tickets/{ticket}/work-sessions/{session.Id}",
+            new { startedAtUtc = Yesterday(9), endedAtUtc = Yesterday(11) });
+        var changed = await _world.Send(_world.Admin, HttpMethod.Put, $"/api/tickets/{ticket}/work-sessions/{session.Id}",
             new { startedAtUtc = Yesterday(9), endedAtUtc = Yesterday(11) });
 
+        Assert.Equal(403, refused.Code);
         Assert.True(changed.Code == 200, changed.Code + " " + changed.Text);
         Assert.Equal(_world.EmpA1.Id, Assert.Single(await StoredSessions(ticket)).UserId); // still the first person's time
     }
@@ -288,7 +359,7 @@ public class WorkSessionTests : IAsyncLifetime
     public async Task Closing_the_ticket_ends_a_running_session()
     {
         var ticket = await NewTicketAsync(_world.EmpA1);
-        await AddSession(_world.EmpA1, ticket, DateTime.UtcNow.AddHours(-2), null);
+        await AddSession(_world.EmpA1, ticket, DateTime.UtcNow.AddHours(-2), null); // a running session counts as time entered
 
         var closed = await _world.Post(_world.EmpA1, $"/api/tickets/{ticket}/close", new { resolutionSummary = "done" });
 
@@ -305,7 +376,8 @@ public class WorkSessionTests : IAsyncLifetime
         await AddSession(_world.EmpA1, ticket, Yesterday(9), Yesterday(10));
         await AddSession(_world.EmpA1, ticket, DateTime.UtcNow.AddHours(-1), null); // running
 
-        var removed = await _world.Send(_world.EmpA2, HttpMethod.Delete, $"/api/tickets/{ticket}/assignees/{_world.EmpA1.Id}");
+        Assert.Equal(403, (await _world.Send(_world.EmpA2, HttpMethod.Delete, $"/api/tickets/{ticket}/assignees/{_world.EmpA1.Id}")).Code); // only an administrator takes somebody off
+        var removed = await _world.Send(_world.Admin, HttpMethod.Delete, $"/api/tickets/{ticket}/assignees/{_world.EmpA1.Id}");
         Assert.Equal(200, removed.Code);
 
         var afterHandOver = await StoredSessions(ticket);

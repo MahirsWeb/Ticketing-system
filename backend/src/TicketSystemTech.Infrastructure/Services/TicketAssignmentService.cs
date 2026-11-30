@@ -27,16 +27,18 @@ public class TicketAssignmentService : ITicketAssignmentService
         _publisher = publisher;
     }
 
-    public async Task<int> ReleaseLiveTicketsAsync(Guid userId, string reason, Guid? actorUserId, CancellationToken ct = default)
+    public async Task<int> ReleaseLiveTicketsAsync(Guid userId, string reason, Guid? actorUserId, IReadOnlyCollection<Guid>? onlyInBranches = null, CancellationToken ct = default)
     {
+        var branches = onlyInBranches?.Select(b => (Guid?)b).ToList();
         var person = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
         if (person is null) return 0;
-        var personName = WebUtility.HtmlEncode($"{person.FirstName} {person.LastName}");
+        var personName = WebUtility.HtmlEncode(TicketSystemTech.Application.Common.PersonName.Of(person.FirstName, person.LastName, person.Role));
 
         var tickets = await _db.Tickets
             .Include(t => t.Assignees)
             .Where(t => LiveStatuses.Contains(t.Status) &&
-                        t.Assignees.Any(a => a.UserId == userId))
+                        t.Assignees.Any(a => a.UserId == userId) &&
+                        (branches == null || branches.Contains(t.DepartmentId)))
             .ToListAsync(ct);
         if (tickets.Count == 0) return 0;
 
@@ -82,7 +84,8 @@ public class TicketAssignmentService : ITicketAssignmentService
             if (!notifyByBranch.TryGetValue(branchId, out var staffIds))
             {
                 staffIds = await _db.Users
-                    .Where(u => u.Role == UserRole.Employee && u.IsActive && u.DepartmentId == branchId && u.Id != userId)
+                    .Where(u => u.Role == UserRole.Employee && u.IsActive && u.Id != userId)
+                    .WorkingIn(_db, branchId)
                     .Select(u => u.Id)
                     .ToListAsync(ct);
                 notifyByBranch[branchId] = staffIds;

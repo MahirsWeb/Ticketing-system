@@ -1,12 +1,20 @@
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCompaniesAdmin } from '../../api/adminLookupQueries';
-import { Card, ErrorText, StatusPill } from '../../components/ui';
+import { Card, ErrorText, Input, StatusPill } from '../../components/ui';
+import { matchesWords } from '../../lib/foldText';
 import { AddCompanyForm } from './AddCompanyForm';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 export default function CompaniesPage() {
   const { t } = useLanguage();
   const companies = useCompaniesAdmin();
+  const [typed, setTyped] = useState('');
+  // The firms are all here already, so the search is made on them, as it is typed: by the name, the address or the contact.
+  const shown = useMemo(
+    () => (companies.data ?? []).filter((c) => matchesWords([c.name, c.address, c.contactInfo].filter(Boolean).join(' '), typed)),
+    [companies.data, typed]
+  );
 
   return (
     <div className="space-y-6">
@@ -17,9 +25,13 @@ export default function CompaniesPage() {
 
       <AddCompanyForm />
 
+      <div className="max-w-sm">
+        <Input type="search" aria-label={t('companies_searchAria')} placeholder={t('companies_searchPlaceholder')} value={typed} onChange={(e) => setTyped(e.target.value)} />
+      </div>
+
       {companies.isError && <ErrorText>{t('companies_loadError')}</ErrorText>}
       <Card className="divide-y divide-slate-100">
-        {(companies.data ?? []).map((c) => (
+        {shown.map((c) => (
           <Link
             key={c.id}
             to={`/companies/${c.id}`}
@@ -39,6 +51,9 @@ export default function CompaniesPage() {
         ))}
         {companies.isPending && <div className="px-4 py-6 text-center text-sm text-slate-600">{t('companies_loading')}</div>}
         {companies.isSuccess && companies.data.length === 0 && <div className="px-4 py-6 text-center text-sm text-slate-600">{t('companies_empty')}</div>}
+        {companies.isSuccess && companies.data.length > 0 && shown.length === 0 && (
+          <div className="px-4 py-6 text-center text-sm text-slate-600">{t('companies_noMatch')}</div>
+        )}
       </Card>
     </div>
   );

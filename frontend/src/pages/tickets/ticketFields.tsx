@@ -1,4 +1,5 @@
-import { Field, Input, Label, Select } from '../../components/ui';
+import { Field, Label, Select } from '../../components/ui';
+import { DateInput } from '../../components/DateInput';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 /** A labelled choice from a list; `placeholder` adds an empty first entry that says nothing is chosen yet. */
@@ -35,7 +36,7 @@ export function DueDateField({ value, onChange }: { value: string; onChange: (va
   return (
     <Field>
       <Label>{t('ticketFields_dueDate')}</Label>
-      <Input type="date" value={value} onChange={(e) => onChange(e.target.value)} />
+      <DateInput label={t('ticketFields_dueDate')} value={value} onChange={onChange} />
       <p className="mt-1 text-xs text-slate-600">{t('ticketFields_dueHint')}</p>
     </Field>
   );

@@ -65,7 +65,7 @@ public sealed class Notifier : INotifier
         ApplicationUser To, NotificationType Type, Guid? TicketId, string InAppText,
         string Subject, string Html, string PushEvent, object PushPayload);
 
-    private static string FullName(ApplicationUser user) => $"{user.FirstName} {user.LastName}";
+    private static string FullName(ApplicationUser user) => TicketSystemTech.Application.Common.PersonName.Of(user.FirstName, user.LastName, user.Role);
 
     /// <summary>The subject in the language the recipient chose (the e-mail itself is written in it by the template).</summary>
     private static string Pick(ApplicationUser to, string english, string bosnian) => EmailLanguage.Pick(to.PreferredLanguage, english, bosnian);

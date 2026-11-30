@@ -19,6 +19,9 @@ public interface ITicketMessageService
 {
     /// <param name="rawKey">The Idempotency-Key header as it came, or null when there was none.</param>
     Task<Outcome<TicketMessageDto>> AddAsync(Guid id, AddTicketMessageRequest request, string? rawKey);
+
+    /// <summary>Corrects the text of a reply or note written by staff. Its author may, and an administrator may; the screen says it was changed, and when.</summary>
+    Task<Outcome<TicketMessageDto>> EditAsync(Guid id, Guid messageId, EditTicketMessageRequest request);
 }
 
 public sealed class TicketMessageService : ITicketMessageService
@@ -126,6 +129,37 @@ public sealed class TicketMessageService : ITicketMessageService
         return Outcome<TicketMessageDto>.Ok(await _queries.BuildMessageAsync(message.Id));
     }
 
+    public async Task<Outcome<TicketMessageDto>> EditAsync(Guid id, Guid messageId, EditTicketMessageRequest request)
+    {
+        var ticket = await _db.Tickets.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id);
+        if (ticket is null) return Outcome<TicketMessageDto>.NotFound();
+        if (!TicketAccess.CanAccess(ticket, _currentUser)) return Outcome<TicketMessageDto>.Forbidden();
+
+        var message = await _db.TicketMessages.FirstOrDefaultAsync(m => m.Id == messageId && m.TicketId == id);
+        if (message is null) return Outcome<TicketMessageDto>.NotFound();
+        var author = await _db.Users.AsNoTracking().FirstAsync(u => u.Id == message.AuthorId);
+        if (ticket.Status == TicketStatus.Closed) return Outcome<TicketMessageDto>.Invalid("This ticket is closed. Reopen it to change a message.");
+        if (!TicketMessageRules.MayEdit(message, author, _currentUser, closedTicket: false)) return Outcome<TicketMessageDto>.Forbidden();
+
+        if (HtmlText.IsBlank(request.BodyHtml)) return Outcome<TicketMessageDto>.Invalid("The message is empty.");
+        var body = _html.Sanitize(request.BodyHtml);
+        if (string.Equals(body, message.BodyHtml, StringComparison.Ordinal)) return Outcome<TicketMessageDto>.Ok(await _queries.BuildMessageAsync(message.Id));
+
+        // The text it was is kept in the audit trail (as much of it as is reasonable): the screen shows the new one, and that it was changed.
+        var before = message.BodyHtml.Length > 4000 ? message.BodyHtml[..4000] : message.BodyHtml;
+        _db.Audit(_currentUser.UserId, "TicketMessageEdited", nameof(Ticket), id, $"Message {message.Id} of {author.Id} ({message.Type}) | before: {before}");
+        message.BodyHtml = body;
+        message.EditedAtUtc = _time.GetUtcNow().UtcDateTime;
+        message.EditedByUserId = _currentUser.UserId;
+        await _db.SaveChangesAsync();
+
+        // A note feeds the knowledge base: what it says now is what it should be indexed as.
+        if (message.Type == MessageType.InternalNote && ticket.Status is not (TicketStatus.New or TicketStatus.Open))
+            _indexQueue.Enqueue(id);
+
+        return Outcome<TicketMessageDto>.Ok(await _queries.BuildMessageAsync(message.Id));
+    }
+
     /// <summary>Who should hear about a client's reply: every assignee. A ticket with nobody on it falls back to the staff of its
     /// branch, so a reply is never addressed to no one.</summary>
     private async Task<List<Guid>> StaffToNotifyAsync(Ticket ticket)
@@ -133,7 +167,7 @@ public sealed class TicketMessageService : ITicketMessageService
         var ids = await _db.TicketAssignees.Where(a => a.TicketId == ticket.Id).Select(a => a.UserId).ToListAsync();
 
         if (ids.Count == 0 && ticket.DepartmentId.HasValue)
-            ids = await _db.Users.Where(u => u.Role == UserRole.Employee && u.IsActive && u.DepartmentId == ticket.DepartmentId).Select(u => u.Id).ToListAsync();
+            ids = await _db.Users.Where(u => u.Role == UserRole.Employee && u.IsActive).WorkingIn(_db, ticket.DepartmentId.Value).Select(u => u.Id).ToListAsync();
 
         return ids;
     }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSubBranches } from '../../api/lookupQueries';
-import { useEmployees } from '../../api/userQueries';
+import { useAssignable } from '../../api/userQueries';
+import { personName } from '../../lib/personName';
 import { ticketsApi } from '../../api/tickets';
 import type { TicketDetailDto, TicketPriority, TicketSource } from '../../types';
 import { Button, Card, ErrorText, Field, Label, Select } from '../../components/ui';
@@ -44,8 +45,8 @@ export function OpenTicketForm({ ticket, onOpened }: { ticket: TicketDetailDto; 
   // branch says it is one of them, so that changing the branch does not ask for the staff of a pair that does not exist; each branch is a list of its own,
   // so the answer for the one that was chosen before is never offered for the one that is chosen now.
   const effectiveSubBranchId = subBranches.some((s) => s.id === subBranchId) ? subBranchId : '';
-  const employees = useEmployees({ departmentId: departmentId || undefined, subBranchId: effectiveSubBranchId || undefined, enabled: !!departmentId });
-  const assignees = (employees.data ?? []).map((u) => ({ id: u.id, name: `${u.firstName} ${u.lastName}` }));
+  const employees = useAssignable({ departmentId: departmentId || undefined, subBranchId: effectiveSubBranchId || undefined, enabled: !!departmentId });
+  const assignees = (employees.data ?? []).map((u) => ({ id: u.id, name: personName(u) }));
 
   useEffect(() => {
     setAssignedToUserId('');

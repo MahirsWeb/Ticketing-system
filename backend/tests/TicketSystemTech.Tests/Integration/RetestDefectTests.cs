@@ -79,6 +79,7 @@ public class RetestDefectTests : IAsyncLifetime
             t.ClosedByUserId = _world.EmpA1.Id;
             t.OverdueNotifiedAtUtc = DateTime.UtcNow.AddDays(-1);
             t.ResolutionSummary = "Replaced the faulty cable.";
+            t.Assignees.Add(new TicketAssignee { UserId = _world.EmpA1.Id, IsPrimary = true }); // an employee reopens a ticket they are on
         });
 
         var response = await _world.Post(_world.EmpA1, $"/api/tickets/{id}/status", new { status = "Open" });
@@ -103,6 +104,7 @@ public class RetestDefectTests : IAsyncLifetime
             t.ClosedByUserId = _world.EmpA1.Id;
             t.OverdueNotifiedAtUtc = DateTime.UtcNow.AddDays(-1);
             t.ResolutionSummary = "Replaced the faulty cable.";
+            t.Assignees.Add(new TicketAssignee { UserId = _world.EmpA1.Id, IsPrimary = true }); // an employee reopens a ticket they are on
         });
 
         Assert.Equal(200, (await _world.Post(_world.EmpA1, $"/api/tickets/{id}/reopen")).Code);

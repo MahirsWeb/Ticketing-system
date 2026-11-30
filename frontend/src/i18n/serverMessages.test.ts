@@ -129,6 +129,9 @@ describe('what the server writes into the feed of a ticket and into the list of 
     '<p>Status changed from <b>Open</b> to <b>InProgress</b> by Bojan B.</p>',
     '<p>Ana Anić was unassigned from this ticket (account deactivated).</p>',
     '<p>Ana Anić was unassigned from this ticket (moved to a different role or branch); it currently has no assignee.</p>',
+    '<p>Ticket edited by Sadina Šabanović (Admin): title changed from <b>Printer</b> to <b>Printer ne radi</b>.</p>',
+    '<p>Ticket edited by Bojan B: description changed.</p>',
+    '<p>Ticket edited by Bojan B: priority changed from <b>Medium</b> to <b>High</b>; due date changed from <b>-</b> to <b>01.12.2026</b>; help topic changed from <b>Softver</b> to <b>Mreža</b>; category changed from <b>-</b> to <b>Štampači</b>.</p>',
   ];
   const LINES = [
     'New ticket #100123: Printer ne radi',
@@ -141,6 +144,15 @@ describe('what the server writes into the feed of a ticket and into the list of 
     'Ana Anić assigned you a task: "Provjeri ugovor"',
     'Ivana Gavrić successfully logged in via invite — role: Client.',
   ];
+
+  it('turns the corrections of a ticket into Bosnian clause by clause, even when a title has a semicolon in it', () => {
+    expect(translateEventHtml('<p>Ticket edited by Sadina Šabanović (Admin): title changed from <b>A; B</b> to <b>C</b>; description changed.</p>', 'bs')).toBe(
+      '<p>Tiket je izmijenjen (Sadina Šabanović (Admin)): naslov promijenjen iz <b>A; B</b> u <b>C</b>; opis promijenjen.</p>'
+    );
+    expect(translateEventHtml('<p>Ticket edited by Bojan B: priority changed from <b>Medium</b> to <b>Emergency</b>.</p>', 'bs')).toBe(
+      '<p>Tiket je izmijenjen (Bojan B): prioritet promijenjen iz <b>Srednji</b> u <b>Hitno</b>.</p>'
+    );
+  });
 
   it('is turned into Bosnian, and the names inside stay as they are', () => {
     for (const html of EVENTS) expect(hasEventTranslation(html), html).toBe(true);

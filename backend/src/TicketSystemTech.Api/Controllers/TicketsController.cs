@@ -24,6 +24,7 @@ public class TicketsController : ControllerBase
     private readonly ITicketWorkSessionService _workSessions;
     private readonly ITicketLifecycleService _lifecycle;
     private readonly ITicketMessageService _messages;
+    private readonly ITicketEditService _edits;
 
     public TicketsController(
         ITicketQueries queries,
@@ -31,7 +32,8 @@ public class TicketsController : ControllerBase
         ITicketAssigneeService assignees,
         ITicketWorkSessionService workSessions,
         ITicketLifecycleService lifecycle,
-        ITicketMessageService messages)
+        ITicketMessageService messages,
+        ITicketEditService edits)
     {
         _queries = queries;
         _creation = creation;
@@ -39,6 +41,7 @@ public class TicketsController : ControllerBase
         _workSessions = workSessions;
         _lifecycle = lifecycle;
         _messages = messages;
+        _edits = edits;
     }
 
     /// <summary>The Idempotency-Key header as it came, or null; whether it is acceptable is for the service to say.</summary>
@@ -75,9 +78,10 @@ public class TicketsController : ControllerBase
         [FromQuery] bool answeredOnly = false,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 25,
+        [FromQuery] string? dateBy = null,
         CancellationToken ct = default) =>
         Ok(await _queries.ListAsync(new TicketListFilter(status, companyId, clientId, assignedToUserId, departmentId, subBranchId,
-            search, sortBy, sortDir, createdFrom, createdTo, answeredOnly, page, pageSize), ct));
+            search, sortBy, sortDir, createdFrom, createdTo, answeredOnly, page, pageSize, dateBy), ct));
 
     /// <summary>
     /// Counts for the "Tickets" nav dropdown: total plus New / Opened (Open+InProgress+Resolved) / Closed,
@@ -88,6 +92,17 @@ public class TicketsController : ControllerBase
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<TicketDetailDto>> GetById(Guid id, CancellationToken ct) => this.ToActionResult(await _queries.GetAsync(id, ct));
+
+    /// <summary>Corrects a ticket: what was written on it, and what staff set on it. What changed is written in its feed. Staff only.</summary>
+    [HttpPut("{id:guid}")]
+    [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Employee)}")]
+    public async Task<ActionResult<TicketDetailDto>> Update(Guid id, UpdateTicketRequest request) =>
+        this.ToActionResult(await _edits.UpdateAsync(id, request));
+
+    /// <summary>Removes a ticket for good. Administrator only.</summary>
+    [HttpDelete("{id:guid}")]
+    [Authorize(Roles = nameof(UserRole.Admin))]
+    public async Task<IActionResult> Delete(Guid id) => this.ToResult(await _edits.DeleteAsync(id));
 
     [HttpPost("{id:guid}/open")]
     [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Employee)}")]
@@ -117,7 +132,8 @@ public class TicketsController : ControllerBase
 
     /// <summary>
     /// Reopens a closed ticket — e.g. something was missed and needs to be added or fixed before it's
-    /// really done. Any Admin or Employee with access to the ticket can reopen it, not just whoever closed it.
+    /// really done. An administrator can reopen any ticket; an employee only a ticket they are on (as the one it is
+    /// assigned to or as help).
     /// </summary>
     [HttpPost("{id:guid}/reopen")]
     [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Employee)}")]
@@ -130,8 +146,9 @@ public class TicketsController : ControllerBase
     public async Task<ActionResult<TicketDetailDto>> AddAssignee(Guid id, AddTicketAssigneeRequest request) =>
         this.ToActionResult(await _assignees.AddAsync(id, request.UserId));
 
+    /// <summary>Takes a person off the ticket. Administrator only: the people on a ticket are put there by the one it is assigned to, and taken off by an administrator.</summary>
     [HttpDelete("{id:guid}/assignees/{userId:guid}")]
-    [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Employee)}")]
+    [Authorize(Roles = nameof(UserRole.Admin))]
     public async Task<ActionResult<TicketDetailDto>> RemoveAssignee(Guid id, Guid userId) =>
         this.ToActionResult(await _assignees.RemoveAsync(id, userId));
 
@@ -157,4 +174,10 @@ public class TicketsController : ControllerBase
     [HttpPost("{id:guid}/messages")]
     public async Task<ActionResult<TicketMessageDto>> AddMessage(Guid id, AddTicketMessageRequest request) =>
         this.ToActionResult(await _messages.AddAsync(id, request, RawIdempotencyKey()));
+
+    /// <summary>Corrects a reply or note written by staff: by its author or an administrator.</summary>
+    [HttpPut("{id:guid}/messages/{messageId:guid}")]
+    [Authorize(Roles = $"{nameof(UserRole.Admin)},{nameof(UserRole.Employee)}")]
+    public async Task<ActionResult<TicketMessageDto>> EditMessage(Guid id, Guid messageId, EditTicketMessageRequest request) =>
+        this.ToActionResult(await _messages.EditAsync(id, messageId, request));
 }

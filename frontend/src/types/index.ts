@@ -8,6 +8,20 @@ export type MessageType = 'Response' | 'InternalNote' | 'SystemEvent';
 
 export type TicketPriority = 'Emergency' | 'High' | 'Medium' | 'Low';
 
+/** A branch an employee works in besides the main one, with their sub-branch in it when the branch has sub-branches. */
+export interface UserBranchDto {
+  departmentId: string;
+  departmentName: string | null;
+  subBranchId: string | null;
+  subBranchName: string | null;
+}
+
+/** What is sent when an employee is given other branches. */
+export interface UserBranchInput {
+  departmentId: string;
+  subBranchId?: string;
+}
+
 export interface UserSummary {
   id: string;
   firstName: string;
@@ -21,6 +35,8 @@ export interface UserSummary {
   departmentName: string | null;
   subBranchId: string | null;
   subBranchName: string | null;
+  /** The other branches the person works in (the one above is the main one). */
+  extraBranches: UserBranchDto[] | null;
 }
 
 export interface LoginResponse {
@@ -139,6 +155,10 @@ export interface TicketMessageDto {
   authorName: string;
   createdAt: string;
   attachments: TicketAttachmentDto[];
+  /** When the text was last corrected; null while it is as first written. */
+  editedAtUtc: string | null;
+  /** Whether the person looking may correct it: its author (staff) or an administrator, on a ticket that is not closed. */
+  canEdit: boolean;
 }
 
 export interface TicketListItem {
@@ -263,6 +283,8 @@ export interface UserListItemDto {
   subBranchName: string | null;
   profilePictureUrl: string | null;
   lastLoginAtUtc: string | null;
+  /** The other branches an employee works in (the one above is the main one). */
+  extraBranches: UserBranchDto[] | null;
 }
 
 export interface ReportSummaryDto {

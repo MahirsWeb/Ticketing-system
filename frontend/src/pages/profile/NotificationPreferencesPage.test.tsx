@@ -25,6 +25,7 @@ function renderPage() {
 describe('the e-mail notification choices', () => {
   beforeEach(() => {
     localStorage.clear();
+    localStorage.setItem('tst-language', 'en');
     vi.mocked(usersApi.getMyNotificationPreferences).mockReset().mockResolvedValue(staff);
     vi.mocked(usersApi.setMyNotificationPreferences).mockReset().mockImplementation(async (p) => p);
   });

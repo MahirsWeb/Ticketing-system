@@ -33,7 +33,7 @@ public interface ITicketLifecycleService
 
     /// <summary>
     /// Reopens a closed ticket — e.g. something was missed and needs to be added or fixed before it's
-    /// really done. Any Admin or Employee with access to the ticket can reopen it, not just whoever closed it.
+    /// really done. An administrator can reopen any ticket; an employee only a ticket they are on (the one it is assigned to, or help).
     /// </summary>
     Task<Outcome<TicketDetailDto>> ReopenAsync(Guid id);
 }
@@ -80,9 +80,9 @@ public sealed class TicketLifecycleService : ITicketLifecycleService
         if (subBranchError is not null) return Outcome<TicketDetailDto>.Invalid(subBranchError);
 
         var assignee = await _db.Users.FirstOrDefaultAsync(u => u.Id == request.AssignedToUserId
-            && u.Role == UserRole.Employee && u.IsActive);
+            && (u.Role == UserRole.Employee || u.Role == UserRole.Admin) && u.IsActive);
         if (assignee is null) return Outcome<TicketDetailDto>.Invalid(TicketAssignment.NotAnAgent);
-        var assigneeError = TicketAssignment.Check(assignee.DepartmentId, assignee.SubBranchId, request.DepartmentId, request.SubBranchId);
+        var assigneeError = await _db.WhyNotAssignableAsync(assignee, request.DepartmentId, request.SubBranchId);
         if (assigneeError is not null) return Outcome<TicketDetailDto>.Invalid(assigneeError);
 
         var openedAtUtc = UtcNow;
@@ -162,7 +162,8 @@ public sealed class TicketLifecycleService : ITicketLifecycleService
         // The notice to the branch that receives the ticket is staged before the one save: a transfer that was saved without its notice would leave
         // the receiving branch unaware of a ticket that is now theirs.
         var destinationStaff = await _db.Users
-            .Where(u => u.Role == UserRole.Employee && u.DepartmentId == toDepartment.Id && u.IsActive)
+            .Where(u => u.Role == UserRole.Employee && u.IsActive)
+            .WorkingIn(_db, toDepartment.Id)
             .ToListAsync();
 
         var transferred = new TicketTransferredEvent(ticket, fromDepartment?.Name ?? "(unrouted)", toDepartment.Name, transferredBy, destinationStaff);
@@ -186,6 +187,9 @@ public sealed class TicketLifecycleService : ITicketLifecycleService
             return Outcome<TicketDetailDto>.Invalid($"A {ticket.Status} ticket cannot be closed.");
         if (string.IsNullOrWhiteSpace(request.ResolutionSummary))
             return Outcome<TicketDetailDto>.Invalid("A resolution summary is required to close a ticket.");
+        // The time somebody worked on a ticket is entered before it is closed, not remembered afterwards (or not at all): a session that is still running counts.
+        if (!await _db.TicketWorkSessions.AnyAsync(s => s.TicketId == id))
+            return Outcome<TicketDetailDto>.Invalid("Enter the work time before closing the ticket.");
 
         ticket.Status = TicketStatus.Closed;
         ticket.ResolutionSummary = request.ResolutionSummary;
@@ -232,6 +236,9 @@ public sealed class TicketLifecycleService : ITicketLifecycleService
         if (!TicketWorkflow.CanTransition(ticket.Status, request.Status))
             return Outcome<TicketDetailDto>.Invalid($"A {ticket.Status} ticket cannot be moved to {request.Status}.");
 
+        // Leaving Closed through this endpoint is a reopen like any other, and is allowed to the same people.
+        if (ticket.Status == TicketStatus.Closed && !await MayReopenAsync(ticket)) return Outcome<TicketDetailDto>.Forbidden();
+
         var from = ticket.Status;
         ticket.Status = request.Status;
         // Leaving Closed through this endpoint is a reopen like any other: the "closed by / closed at" facts no longer hold.
@@ -257,6 +264,7 @@ public sealed class TicketLifecycleService : ITicketLifecycleService
         if (ticket is null) return Outcome<TicketDetailDto>.NotFound();
         if (!TicketAccess.CanAccess(ticket, _currentUser)) return Outcome<TicketDetailDto>.Forbidden();
         if (ticket.Status != TicketStatus.Closed) return Outcome<TicketDetailDto>.Invalid("Only closed tickets can be reopened.");
+        if (!await MayReopenAsync(ticket)) return Outcome<TicketDetailDto>.Forbidden();
 
         ticket.Status = TicketStatus.Open;
         ClearClosedState(ticket);
@@ -274,6 +282,14 @@ public sealed class TicketLifecycleService : ITicketLifecycleService
         await _db.SaveChangesAsync();
 
         return Outcome<TicketDetailDto>.Ok(await _queries.BuildDetailAsync(id));
+    }
+
+    /// <summary>An administrator reopens any ticket; an employee only one they are on, as the person it is assigned to or as help.</summary>
+    private async Task<bool> MayReopenAsync(Ticket ticket)
+    {
+        if (_currentUser.Role == UserRole.Admin) return true;
+        var me = _currentUser.UserId;
+        return me.HasValue && await _db.TicketAssignees.AnyAsync(a => a.TicketId == ticket.Id && a.UserId == me.Value);
     }
 
     /// <summary>What stops being true when a closed ticket becomes live again. Every way out of Closed goes through here.</summary>

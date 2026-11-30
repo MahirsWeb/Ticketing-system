@@ -763,7 +763,7 @@ describe('the dashboard', () => {
       expect(screen.getByRole('combobox', { name: 'Branch' })).toHaveDisplayValue('All branches');
       expect(screen.getByRole('combobox', { name: 'Employee' })).toHaveDisplayValue('All employees');
       expect(screen.getByRole('combobox', { name: 'Person' })).toHaveDisplayValue('Select a person…');
-      expect(screen.getByLabelText('Day')).toHaveAttribute('type', 'date');
+      expect(screen.getByLabelText('Day')).toHaveDisplayValue(/^\d{2}\.\d{2}\.\d{4}$/); // day, month, year, the same on every computer
       expect(screen.getByRole('combobox', { name: 'Compare by' })).toHaveDisplayValue('By month');
     });
 

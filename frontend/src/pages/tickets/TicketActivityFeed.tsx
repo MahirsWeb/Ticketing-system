@@ -20,12 +20,14 @@ export function TicketActivityFeed({
   canReplyResponse,
   canReplyInternal,
   onMessageAdded,
+  onMessageChanged,
 }: {
   ticket: TicketDetailDto;
   messages: TicketMessageDto[];
   canReplyResponse: boolean;
   canReplyInternal: boolean;
   onMessageAdded: (m: TicketMessageDto) => void;
+  onMessageChanged: (m: TicketMessageDto) => void;
 }) {
   const { t, language } = useLanguage();
   const [replyType, setReplyType] = useState<MessageType>('Response');
@@ -34,6 +36,24 @@ export function TicketActivityFeed({
   const [filesByType, setFilesByType] = useState<Partial<Record<MessageType, File[]>>>({});
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  // The entry being corrected, with the text as it is being changed.
+  const [correcting, setCorrecting] = useState<{ id: string; body: string } | null>(null);
+  const [correctError, setCorrectError] = useState<string | null>(null);
+  const [correctSaving, setCorrectSaving] = useState(false);
+
+  async function saveCorrection() {
+    if (!correcting || isBlankHtml(correcting.body)) return;
+    setCorrectSaving(true);
+    setCorrectError(null);
+    try {
+      onMessageChanged(await ticketsApi.editMessage(ticket.id, correcting.id, correcting.body));
+      setCorrecting(null);
+    } catch (err: any) {
+      setCorrectError(err?.response?.data?.message ?? t('feed_editFail'));
+    } finally {
+      setCorrectSaving(false);
+    }
+  }
 
   const canReplyAtAll = canReplyResponse || canReplyInternal;
   const effectiveType: MessageType = canReplyResponse && canReplyInternal ? replyType : canReplyInternal ? 'InternalNote' : 'Response';
@@ -117,9 +137,39 @@ export function TicketActivityFeed({
                     {isInternal ? t('feed_internalNote') : t('feed_response')}
                   </span>
                 </span>
-                <span>{format(new Date(m.createdAt), 'dd.MM.yyyy HH:mm')}</span>
+                <span>
+                  {format(new Date(m.createdAt), 'dd.MM.yyyy HH:mm')}
+                  {m.editedAtUtc && <span className="ml-2 italic">{t('feed_edited', { when: format(new Date(m.editedAtUtc), 'dd.MM.yyyy HH:mm') })}</span>}
+                </span>
               </div>
-              <SafeHtml className="prose prose-sm max-w-none" html={m.bodyHtml} />
+              {correcting?.id === m.id ? (
+                <div className="space-y-2">
+                  <RichTextEditor value={correcting.body} onChange={(body) => setCorrecting({ id: m.id, body })} ariaLabel={t('feed_editAria')} placeholder="" />
+                  <ErrorText>{correctError}</ErrorText>
+                  <div className="flex gap-2">
+                    <Button type="button" className="text-xs" disabled={correctSaving || isBlankHtml(correcting.body)} onClick={saveCorrection}>
+                      {correctSaving ? t('common_saving') : t('common_save')}
+                    </Button>
+                    <Button type="button" variant="secondary" className="text-xs" disabled={correctSaving} onClick={() => setCorrecting(null)}>
+                      {t('common_cancel')}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <SafeHtml className="prose prose-sm max-w-none" html={m.bodyHtml} />
+              )}
+              {m.canEdit && correcting?.id !== m.id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCorrectError(null);
+                    setCorrecting({ id: m.id, body: m.bodyHtml });
+                  }}
+                  className="mt-2 text-xs font-medium text-blue-700 hover:underline"
+                >
+                  {t('common_edit')}
+                </button>
+              )}
               {m.attachments.length > 0 && (
                 <ul className="mt-2 space-y-1 text-xs">
                   {m.attachments.map((a) => (

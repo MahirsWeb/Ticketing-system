@@ -207,6 +207,13 @@ public class TicketRulesTests : IAsyncLifetime
         var alreadyClosed = await TicketAsync(TicketStatus.Closed, _world.EmpA1);
         Assert.Equal(400, (await _world.Post(_world.Admin, $"/api/tickets/{alreadyClosed}/close", new { resolutionSummary = "done" })).Code);
 
+        // Work time has to be entered before a ticket is closed: without any, it is refused, in words; with some, it closes.
+        var withoutTime = await _world.Post(_world.Admin, $"/api/tickets/{live}/close", new { resolutionSummary = "Zamijenjen toner" });
+        Assert.Equal(400, withoutTime.Code);
+        Assert.Contains("work time", withoutTime.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(TicketStatus.InProgress, await _world.Db(db => db.Tickets.Where(t => t.Id == live).Select(t => t.Status).SingleAsync()));
+        await _world.LogWorkAsync(live, _world.EmpA1);
+
         Assert.Equal(200, (await _world.Post(_world.Admin, $"/api/tickets/{live}/close", new { resolutionSummary = "Zamijenjen toner" })).Code);
         Assert.Equal(TicketStatus.Closed, await _world.Db(db => db.Tickets.Where(t => t.Id == live).Select(t => t.Status).SingleAsync()));
     }

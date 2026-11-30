@@ -272,7 +272,9 @@ describe('the date range picker', () => {
       { preset: 'Yesterday', from: startOf(2026, 10, 19), to: endOf(2026, 10, 19) },
       { preset: 'This week', from: startOf(2026, 10, 16), to: endOf(2026, 10, 20) },
       { preset: 'This month', from: startOf(2026, 10, 1), to: endOf(2026, 10, 20) },
+      { preset: 'Last month', from: startOf(2026, 9, 1), to: endOf(2026, 9, 31) },
       { preset: 'This year', from: startOf(2026, 0, 1), to: endOf(2026, 10, 20) },
+      { preset: 'Last year', from: startOf(2025, 0, 1), to: endOf(2025, 11, 31) },
     ])('"$preset" gives the whole of its first day to the end of its last, and closes', async ({ preset, from, to }) => {
       const user = setup();
       await user.click(trigger());
@@ -282,6 +284,80 @@ describe('the date range picker', () => {
       expect(onChange).toHaveBeenCalledTimes(1);
       expect(onChange).toHaveBeenCalledWith(from, to);
       expect(isOpen()).toBe(false);
+    });
+  });
+
+  describe('taking a whole month or a whole year', () => {
+    const back = async (user: ReturnType<typeof userEvent.setup>, months: number) => {
+      for (let i = 0; i < months; i++) await user.click(screen.getByRole('button', { name: 'Previous month' }));
+    };
+
+    it('takes the month that is shown whole, up to today when it is not over, and closes', async () => {
+      const user = setup();
+      await user.click(trigger());
+
+      await user.click(screen.getByRole('button', { name: 'Whole November 2026' }));
+
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith(startOf(2026, 10, 1), endOf(2026, 10, 20));
+      expect(isOpen()).toBe(false);
+    });
+
+    it('takes a month that is over whole, or from its first day until today, as the one asks', async () => {
+      const user = setup();
+      await user.click(trigger());
+      await back(user, 1); // October
+
+      await user.click(screen.getByRole('button', { name: 'Whole October 2026' }));
+      expect(onChange).toHaveBeenLastCalledWith(startOf(2026, 9, 1), endOf(2026, 9, 31));
+
+      await user.click(trigger());
+      await back(user, 1);
+      await user.click(screen.getByRole('button', { name: 'From 01.10.2026 to today' }));
+      expect(onChange).toHaveBeenLastCalledWith(startOf(2026, 9, 1), endOf(2026, 10, 20));
+    });
+
+    it('takes the year that is shown: up to today while it is not over, or whole when it is, and from its first day until today', async () => {
+      const user = setup();
+      await user.click(trigger());
+
+      await user.click(screen.getByRole('button', { name: 'Whole year 2026' }));
+      expect(onChange).toHaveBeenLastCalledWith(startOf(2026, 0, 1), endOf(2026, 10, 20));
+
+      await user.click(trigger());
+      await back(user, 12); // November 2025
+      await user.click(screen.getByRole('button', { name: 'Whole year 2025' }));
+      expect(onChange).toHaveBeenLastCalledWith(startOf(2025, 0, 1), endOf(2025, 11, 31));
+
+      await user.click(trigger());
+      await back(user, 12);
+      await user.click(screen.getByRole('button', { name: 'From 01.01.2025 to today' }));
+      expect(onChange).toHaveBeenLastCalledWith(startOf(2025, 0, 1), endOf(2026, 10, 20));
+    });
+
+    it('does not offer the same days twice (the month that is not over is taken up to today either way; January begins its year)', async () => {
+      const user = setup();
+      await user.click(trigger());
+
+      expect(screen.queryByRole('button', { name: /^From .* to today$/ })).not.toBeInTheDocument(); // November, this year: the same days as the two above
+
+      await back(user, 10); // January 2026
+      expect(screen.getByRole('button', { name: 'Whole January 2026' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'From 01.01.2026 to today' })).toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^From .* to today$/ })).toHaveLength(1);
+    });
+
+    it('offers nothing for a month, or a year, that has not begun', async () => {
+      const user = setup();
+      await user.click(trigger());
+
+      await user.click(screen.getByRole('button', { name: 'Next month' })); // December 2026: not begun, but its year has
+      expect(screen.queryByRole('button', { name: 'Whole December 2026' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Whole year 2026' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Next month' })); // January 2027: neither has begun
+      expect(screen.queryByRole('button', { name: /^Whole / })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^From / })).not.toBeInTheDocument();
     });
   });
 

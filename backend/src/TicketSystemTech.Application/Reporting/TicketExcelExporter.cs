@@ -97,7 +97,7 @@ public static class TicketExcelExporter
         var sheet = workbook.CreateSheet("Summary");
 
         var title = sheet.CreateRow(0).CreateCell(0);
-        title.SetCellValue($"Ticket summary — {from:yyyy-MM-dd} to {to:yyyy-MM-dd}");
+        title.SetCellValue($"Ticket summary — {from:dd.MM.yyyy} to {to:dd.MM.yyyy}");
 
         var statsHeaderRow = sheet.CreateRow(2);
         statsHeaderRow.CreateCell(0).SetCellValue("Metric");
@@ -240,7 +240,7 @@ public static class TicketExcelExporter
     private static ICellStyle CreateDateStyle(XSSFWorkbook workbook)
     {
         var style = workbook.CreateCellStyle();
-        style.DataFormat = workbook.CreateDataFormat().GetFormat("yyyy-mm-dd hh:mm");
+        style.DataFormat = workbook.CreateDataFormat().GetFormat("dd.mm.yyyy hh:mm");
         return style;
     }
 }

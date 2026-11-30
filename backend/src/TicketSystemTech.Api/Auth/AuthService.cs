@@ -505,10 +505,18 @@ public sealed class AuthService : IAuthService
             ? await _db.SubBranches.Where(s => s.Id == user.SubBranchId).Select(s => s.Name).FirstOrDefaultAsync()
             : null;
 
+        var extra = await (from b in _db.UserBranches.AsNoTracking()
+                           where b.UserId == user.Id
+                           join d in _db.Departments on b.DepartmentId equals d.Id
+                           join s in _db.SubBranches on b.SubBranchId equals s.Id into subs
+                           from s in subs.DefaultIfEmpty()
+                           orderby d.Name
+                           select new UserBranchDto(b.DepartmentId, d.Name, b.SubBranchId, s != null ? s.Name : null)).ToListAsync();
+
         return new UserSummary(
             user.Id, user.FirstName, user.LastName, user.Email!, user.Role.ToString(),
             user.CompanyId, user.PhoneNumber, user.PhoneNumberPrompted, user.DepartmentId, departmentName,
-            user.SubBranchId, subBranchName);
+            user.SubBranchId, subBranchName, extra);
     }
 
     /// <summary>Tells every Admin that a user has just accepted their invite (set their own password for the first time).</summary>

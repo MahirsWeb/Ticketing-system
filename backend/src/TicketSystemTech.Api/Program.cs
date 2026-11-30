@@ -296,6 +296,7 @@ builder.Services.AddScoped<TicketSystemTech.Api.Tickets.ITicketIdempotency, Tick
 builder.Services.AddScoped<TicketSystemTech.Api.Tickets.ITicketCreationService, TicketSystemTech.Api.Tickets.TicketCreationService>();
 builder.Services.AddScoped<TicketSystemTech.Api.Tickets.ITicketMessageService, TicketSystemTech.Api.Tickets.TicketMessageService>();
 builder.Services.AddScoped<TicketSystemTech.Api.Tickets.ITicketLifecycleService, TicketSystemTech.Api.Tickets.TicketLifecycleService>();
+builder.Services.AddScoped<TicketSystemTech.Api.Tickets.ITicketEditService, TicketSystemTech.Api.Tickets.TicketEditService>();
 builder.Services.AddSingleton<TicketSystemTech.Api.BackgroundJobs.BackgroundEmailSender>();
 builder.Services.AddSingleton<IBackgroundEmailQueue>(sp => sp.GetRequiredService<TicketSystemTech.Api.BackgroundJobs.BackgroundEmailSender>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TicketSystemTech.Api.BackgroundJobs.BackgroundEmailSender>());

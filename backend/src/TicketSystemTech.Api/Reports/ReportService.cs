@@ -11,6 +11,7 @@ using TicketSystemTech.Application.Sla;
 using TicketSystemTech.Domain.Entities;
 using TicketSystemTech.Domain.Enums;
 using TicketSystemTech.Infrastructure.Persistence;
+using TicketSystemTech.Infrastructure.Services;
 
 namespace TicketSystemTech.Api.Reports;
 
@@ -83,7 +84,7 @@ public sealed class ReportService : IReportService
 
         // Branches are isolated: non-admin staff only ever see their own branch's data, regardless of what's requested.
         if (_currentUser.Role != UserRole.Admin)
-            query = query.Where(t => t.DepartmentId == _currentUser.DepartmentId);
+            query = query.InBranches(_currentUser.DepartmentIds);
         else if (departmentId.HasValue)
             query = query.Where(t => t.DepartmentId == departmentId.Value);
 
@@ -353,15 +354,15 @@ public sealed class ReportService : IReportService
         var isAdmin = _currentUser.Role == UserRole.Admin;
         var employeeQuery = _db.Users.AsNoTracking().Where(u => u.Role == UserRole.Employee && u.IsActive);
         // Same isolation as Scoped(): a non-admin only ever gets their own branch, whatever agent or branch was requested.
-        if (!isAdmin) employeeQuery = employeeQuery.Where(u => u.DepartmentId == _currentUser.DepartmentId);
+        if (!isAdmin) employeeQuery = employeeQuery.WorkingInAnyOf(_db, _currentUser.DepartmentIds);
         if (agentId.HasValue) employeeQuery = employeeQuery.Where(u => u.Id == agentId.Value);
-        else if (isAdmin && departmentId.HasValue) employeeQuery = employeeQuery.Where(u => u.DepartmentId == departmentId.Value);
+        else if (isAdmin && departmentId.HasValue) employeeQuery = employeeQuery.WorkingIn(_db, departmentId.Value);
         var employees = await employeeQuery.OrderBy(u => u.FirstName).ToListAsync(ct);
 
         // The work of all of them is asked for at once (three queries, whatever the number of employees; it used to be three for each).
         var employeeIds = employees.Select(e => e.Id).ToList();
         var now = UtcNow;
-        var ticketBlocksOf = await Queries.TicketWorkBlocks.ForUsersAsync(_db, employeeIds, from, to, isAdmin ? null : _currentUser.DepartmentId, now, ct);
+        var ticketBlocksOf = await Queries.TicketWorkBlocks.ForUsersAsync(_db, employeeIds, from, to, isAdmin ? null : _currentUser.DepartmentIds, now, ct);
         var taskBlocksOf = (await _db.WorkTaskSessions.AsNoTracking()
                 .Where(x => employeeIds.Contains(x.UserId) && x.StartedAtUtc < to && (x.EndedAtUtc ?? now) >= from)
                 .Select(x => new { x.UserId, x.WorkTask!.Title, x.StartedAtUtc, x.EndedAtUtc })

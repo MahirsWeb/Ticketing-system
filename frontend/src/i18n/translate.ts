@@ -21,12 +21,15 @@ export function translatorFor(language: Language): Translate {
 /** What a component gets outside any provider (a test that renders a piece in isolation), and what code without React uses for English. */
 export const englishTranslate: Translate = translatorFor('en');
 
+/** The language nobody has chosen yet: Bosnian. The firm works in it, so a new browser starts there and the switch is for the exception. */
+export const DEFAULT_LANGUAGE: Language = 'bs';
+
 /** The language the person chose, for code that has no React context (the answer interceptor of the API client). */
 export function storedLanguage(): Language {
   try {
     const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    return stored === 'en' || stored === 'bs' ? stored : 'en';
+    return stored === 'en' || stored === 'bs' ? stored : DEFAULT_LANGUAGE;
   } catch {
-    return 'en';
+    return DEFAULT_LANGUAGE;
   }
 }

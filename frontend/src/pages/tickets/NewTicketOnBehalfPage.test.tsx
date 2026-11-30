@@ -471,7 +471,7 @@ describe('opening a ticket on behalf of a client', () => {
       await user.selectOptions(screen.getByLabelText(/SLA plan/), 'sla2');
       await user.selectOptions(screen.getByLabelText('Priority'), 'High');
       await user.selectOptions(screen.getByLabelText('Category (internal, staff only)'), 'cat');
-      fireEvent.change(screen.getByLabelText('Due date (optional)'), { target: { value: '2026-12-24' } });
+      fireEvent.change(screen.getByLabelText('Due date (optional)'), { target: { value: '24.12.2026' } });
 
       await user.click(screen.getByRole('button', { name: 'Create & open ticket' }));
 

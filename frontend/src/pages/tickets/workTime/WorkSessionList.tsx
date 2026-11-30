@@ -14,10 +14,13 @@ export function WorkSessionList({
   onEnd,
   onEdit,
   onDelete,
+  canChange = () => true,
 }: {
   sessions: TicketWorkSessionDto[];
   now: number;
   saving: boolean;
+  /** Whether the person looking may change this session: their own, or any if they are an administrator. */
+  canChange?: (s: TicketWorkSessionDto) => boolean;
   onEnd: (s: TicketWorkSessionDto) => void;
   onEdit: (s: TicketWorkSessionDto) => void;
   onDelete: (s: TicketWorkSessionDto) => void;
@@ -39,6 +42,7 @@ export function WorkSessionList({
               </span>
               <span className="ml-2 text-xs text-slate-600">{formatDuration(durationOf(s, now))}</span>
             </div>
+            {canChange(s) && (
             <div className="flex items-center gap-1">
               {!s.endedAtUtc && (
                 <Button type="button" variant="secondary" className="px-2 py-1 text-xs" disabled={saving} aria-label={t('worktime_endNowAria', { whose })} onClick={() => onEnd(s)}>
@@ -52,6 +56,7 @@ export function WorkSessionList({
                 {t('common_delete')}
               </Button>
             </div>
+            )}
           </li>
         );
       })}

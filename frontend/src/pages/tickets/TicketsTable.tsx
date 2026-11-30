@@ -35,10 +35,14 @@ function SortableHeader({
   );
 }
 
-/** The tickets of one page. The client and the priority are for staff only. `emptyText` is what is said when there are none to show. */
+/**
+ * The tickets of one page. The client, the firm and the priority are for staff only. `emptyText` is what is said when there are none to show.
+ * `closedList` is for the list of closed tickets: a closed ticket is looked for by when it was closed, so that is the date shown, not when it was made.
+ */
 export function TicketsTable({
   items,
   isStaff,
+  closedList = false,
   sortBy,
   sortDir,
   onSort,
@@ -46,6 +50,7 @@ export function TicketsTable({
 }: {
   items: TicketListItem[];
   isStaff: boolean;
+  closedList?: boolean;
   sortBy: string | null;
   sortDir: 'asc' | 'desc';
   onSort: (key: string) => void;
@@ -62,16 +67,15 @@ export function TicketsTable({
           <tr>
             <SortableHeader colKey="ticketNumber" label="#" {...sorting} />
             <SortableHeader colKey="title" label={tr('table_title')} {...sorting} />
-            <SortableHeader colKey="createdAt" label={tr('table_created')} {...sorting} />
-            {isStaff && (
-              <th scope="col" className="whitespace-nowrap px-3 py-1.5">
-                {tr('table_client')}
-              </th>
+            {closedList ? (
+              <SortableHeader colKey="closedAt" label={tr('table_closed')} {...sorting} />
+            ) : (
+              <SortableHeader colKey="createdAt" label={tr('table_created')} {...sorting} />
             )}
+            {isStaff && <SortableHeader colKey="client" label={tr('table_client')} {...sorting} />}
+            {isStaff && <SortableHeader colKey="company" label={tr('table_company')} {...sorting} />}
             {isStaff && <SortableHeader colKey="priority" label={tr('table_priority')} {...sorting} />}
-            <th scope="col" className="whitespace-nowrap px-3 py-1.5">
-              {tr('table_assignedTo')}
-            </th>
+            <SortableHeader colKey="assigned" label={tr('table_assignedTo')} {...sorting} />
           </tr>
         </thead>
         <tbody>
@@ -88,7 +92,9 @@ export function TicketsTable({
                 </Link>
               </td>
               <td className="max-w-[220px] truncate px-3 py-1.5">{t.title}</td>
-              <td className="whitespace-nowrap px-3 py-1.5 text-slate-600">{format(new Date(t.createdAt), 'dd.MM.yyyy HH:mm')}</td>
+              <td className="whitespace-nowrap px-3 py-1.5 text-slate-600">
+                {closedList ? (t.closedAtUtc ? format(new Date(t.closedAtUtc), 'dd.MM.yyyy HH:mm') : '—') : format(new Date(t.createdAt), 'dd.MM.yyyy HH:mm')}
+              </td>
               {isStaff && (
                 <td className="whitespace-nowrap px-3 py-1.5">
                   <Link to={`/users/${t.clientId}`} onClick={(e) => e.stopPropagation()} className="text-blue-700 hover:underline">
@@ -96,6 +102,7 @@ export function TicketsTable({
                   </Link>
                 </td>
               )}
+              {isStaff && <td className="max-w-[160px] truncate px-3 py-1.5 text-slate-700">{t.companyName || '—'}</td>}
               {isStaff && (
                 <td className="whitespace-nowrap px-3 py-1.5">
                   <PriorityBadge priority={t.priority} />
@@ -106,7 +113,7 @@ export function TicketsTable({
           ))}
           {items.length === 0 && (
             <tr>
-              <td colSpan={isStaff ? 6 : 4} className="px-3 py-8 text-center text-slate-600">
+              <td colSpan={isStaff ? 7 : 4} className="px-3 py-8 text-center text-slate-600">
                 {emptyText}
               </td>
             </tr>

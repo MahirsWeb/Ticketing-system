@@ -28,7 +28,7 @@ function SortableHeader({ colKey, label, sortBy, sortDir, onSort }: Sorting & { 
   );
 }
 
-const when = (iso: string | null) => (iso ? format(new Date(iso), 'dd.MM HH:mm') : '—');
+const when = (iso: string | null) => (iso ? format(new Date(iso), 'dd.MM.yyyy HH:mm') : '—');
 
 /**
  * The tasks of one status, a row each; the one that is open has its detail under it. `message` is what the table says when it has no rows

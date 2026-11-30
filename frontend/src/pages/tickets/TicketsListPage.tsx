@@ -17,7 +17,7 @@ export default function TicketsListPage() {
   const isAdmin = user?.role === 'Admin';
   const isEmployee = user?.role === 'Employee';
   const isStaff = isAdmin || isEmployee;
-  const filters = useTicketListFilters({ userId: user?.id, isEmployee });
+  const filters = useTicketListFilters({ userId: user?.id, isStaff });
 
   // Each combination of filters is a list of its own: the answer to an earlier one can never be shown as the answer to the current one.
   const { data: loaded, isPending, isError } = useTicketList(filters.params);
@@ -65,6 +65,7 @@ export default function TicketsListPage() {
           <TicketsTable
             items={loaded?.items ?? []}
             isStaff={isStaff}
+            closedList={filters.activeTab === 'closed'}
             sortBy={filters.sortBy}
             sortDir={filters.sortDir}
             onSort={filters.sortByColumn}

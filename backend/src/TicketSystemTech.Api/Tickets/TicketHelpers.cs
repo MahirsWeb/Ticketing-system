@@ -10,7 +10,8 @@ public static class TicketHelpers
     // (system-event feed entries), so they must be encoded.
     public static string H(string? text) => WebUtility.HtmlEncode(text ?? string.Empty);
 
-    public static string FullName(ApplicationUser u) => $"{H(u.FirstName)} {H(u.LastName)}";
+    /// <summary>The person as a line of the ticket's feed names them, encoded; an administrator is marked as one.</summary>
+    public static string FullName(ApplicationUser u) => TicketSystemTech.Application.Common.PersonName.Of(H(u.FirstName), H(u.LastName), u.Role);
 
     /// <summary>A date without a zone means UTC (the same rule as work sessions and reports), not the host's zone.</summary>
     public static DateTime AsUtc(DateTime value) => value.Kind switch

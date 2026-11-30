@@ -71,6 +71,15 @@ const BS: Record<string, string> = {
   'The message is empty.': 'Poruka je prazna.',
   'System events are recorded automatically and cannot be posted directly.': 'Sistemski događaji se bilježe automatski i ne mogu se slati izravno.',
   'This ticket is closed. Reopen it to add a message.': 'Ovaj tiket je zatvoren. Ponovo ga otvorite da dodate poruku.',
+  'This ticket is closed. Reopen it to change a message.': 'Ovaj tiket je zatvoren. Ponovo ga otvorite da promijenite poruku.',
+  'Please give the ticket a title.': 'Upišite naslov tiketa.',
+  'Choose the branch the task belongs to.': 'Izaberite poslovnicu kojoj zadatak pripada.',
+  'Help topic not found.': 'Tema nije pronađena.',
+  'Category not found.': 'Kategorija nije pronađena.',
+  'Enter the work time before closing the ticket.': 'Upišite radno vrijeme prije zatvaranja tiketa.',
+  'Work time can only be logged for a person who is on the ticket.': 'Radno vrijeme se može upisati samo osobi koja je na tiketu.',
+  'The main branch is not listed again among the other branches.': 'Glavna poslovnica se ne navodi ponovo među ostalim poslovnicama.',
+  'A branch is listed twice.': 'Ista poslovnica je navedena dva puta.',
   'No client account found.': 'Nalog klijenta nije pronađen.',
   'This client\'s account is not active.': 'Nalog ovog klijenta nije aktivan.',
   'This client\'s company is not active.': 'Firma ovog klijenta nije aktivna.',
@@ -223,6 +232,26 @@ export function hasServerTranslation(message: string): boolean {
 }
 
 const STATUS_WORD_BS: Record<string, string> = { New: 'Novo', Open: 'Otvoren', InProgress: 'U toku', Resolved: 'Riješen', Closed: 'Zatvoren' };
+const PRIORITY_BS: Record<string, string> = { Emergency: 'Hitno', High: 'Visok', Medium: 'Srednji', Low: 'Nizak' };
+
+/// What a correction of a ticket changed, one clause of "Ticket edited by Ana Anić: title changed from <b>A</b> to <b>B</b>; description changed.".
+/// Each clause is found by its own shape and not by splitting on "; ", because a title may contain that itself.
+const EDIT_CLAUSE =
+  /title changed from <b>(.*?)<\/b> to <b>(.*?)<\/b>|(description changed)|priority changed from <b>(.*?)<\/b> to <b>(.*?)<\/b>|due date changed from <b>(.*?)<\/b> to <b>(.*?)<\/b>|help topic changed from <b>(.*?)<\/b> to <b>(.*?)<\/b>|category changed from <b>(.*?)<\/b> to <b>(.*?)<\/b>/gs;
+
+function editClausesBs(changes: string): string | null {
+  const parts: string[] = [];
+  for (const m of changes.matchAll(EDIT_CLAUSE)) {
+    if (m[1] !== undefined) parts.push(`naslov promijenjen iz <b>${m[1]}</b> u <b>${m[2]}</b>`);
+    else if (m[3] !== undefined) parts.push('opis promijenjen');
+    else if (m[4] !== undefined) parts.push(`prioritet promijenjen iz <b>${PRIORITY_BS[m[4]] ?? m[4]}</b> u <b>${PRIORITY_BS[m[5]] ?? m[5]}</b>`);
+    else if (m[6] !== undefined) parts.push(`rok promijenjen iz <b>${m[6]}</b> u <b>${m[7]}</b>`);
+    else if (m[8] !== undefined) parts.push(`tema promijenjena iz <b>${m[8]}</b> u <b>${m[9]}</b>`);
+    else if (m[10] !== undefined) parts.push(`kategorija promijenjena iz <b>${m[10]}</b> u <b>${m[11]}</b>`);
+  }
+  return parts.length > 0 ? parts.join('; ') : null;
+}
+
 const REASON_BS: Record<string, string> = {
   'account deactivated': 'nalog deaktiviran',
   'moved to a different role or branch': 'premješten u drugu ulogu ili poslovnicu',
@@ -236,6 +265,10 @@ const EVENTS: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^<p>Ticket opened by (.+) and assigned to (.+)\.<\/p>$/s, (m) => `<p>Tiket je otvoren (${m[1]}) i dodijeljen: ${m[2]}.</p>`],
   [/^<p>Ticket transferred from <b>(.*)<\/b> to <b>(.*)<\/b> by (.+)\.<\/p>$/s, (m) => `<p>Tiket je prebačen iz <b>${m[1] === '(unrouted)' ? '(bez poslovnice)' : m[1]}</b> u <b>${m[2]}</b> (${m[3]}).</p>`],
   [/^<p>Ticket closed by (.+)\.<\/p>$/s, (m) => `<p>Tiket je zatvoren (${m[1]}).</p>`],
+  [/^<p>Ticket edited by (.+?): (title changed .+|description changed.*|priority changed .+|due date changed .+|help topic changed .+|category changed .+)\.<\/p>$/s, (m) => {
+    const changes = editClausesBs(m[2]);
+    return changes === null ? m[0] : `<p>Tiket je izmijenjen (${m[1]}): ${changes}.</p>`;
+  }],
   [/^<p>Ticket reopened by (.+)\.<\/p>$/s, (m) => `<p>Tiket je ponovo otvoren (${m[1]}).</p>`],
   [/^<p>Status changed from <b>(\w+)<\/b> to <b>(\w+)<\/b> by (.+)\.<\/p>$/s, (m) => `<p>Stanje promijenjeno iz <b>${STATUS_WORD_BS[m[1]] ?? m[1]}</b> u <b>${STATUS_WORD_BS[m[2]] ?? m[2]}</b> (${m[3]}).</p>`],
   [/^<p>(.+) was unassigned from this ticket \((.+?)\)(; it currently has no assignee)?\.<\/p>$/s, (m) =>

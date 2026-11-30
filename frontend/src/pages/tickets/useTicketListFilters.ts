@@ -2,19 +2,19 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { TicketListParams } from '../../api/tickets';
 import { useDebouncedValue } from '../../lib/useDebouncedValue';
-import { PAGE_SIZE, parseDate, parsePage, tabOf, tabToParams, type TicketTab } from './ticketListAddress';
+import { PAGE_SIZE, parseDate, parsePage, tabOf, tabToParams, todayPeriod, type TicketTab } from './ticketListAddress';
 
 /**
  * What the list of tickets is filtered, sorted and paged by. All of it lives in the address, so a refresh, the back button, a bookmark or a
  * link sent to a colleague shows the same list. `params` is what the server is asked for.
  */
-export function useTicketListFilters({ userId, isEmployee }: { userId: string | undefined; isEmployee: boolean }) {
+export function useTicketListFilters({ userId, isStaff }: { userId: string | undefined; isStaff: boolean }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const statusParam = searchParams.get('status') ?? '';
   const answeredParam = searchParams.get('answered') === '1';
-  // "Assigned to me" is a button only an employee has, so it is only an employee's filter: for anybody else it would be a filter with no sign of it
-  // on the page and nothing to take it off with.
-  const mineOnly = isEmployee && searchParams.get('mine') === '1';
+  // "Assigned to me" is a button only staff have (an administrator can be on a ticket too), so it is only staff's filter: for a client it would be
+  // a filter with no sign of it on the page and nothing to take it off with.
+  const mineOnly = isStaff && searchParams.get('mine') === '1';
   const page = parsePage(searchParams.get('page'));
   const departmentId = searchParams.get('dept') ?? '';
   const assignedToUserId = searchParams.get('assignee') ?? '';
@@ -63,9 +63,13 @@ export function useTicketListFilters({ userId, isEmployee }: { userId: string | 
     }
   }, [search]);
 
+  // The period of a list of closed tickets is of the day they were closed, and of every other list it is of the day they were made: the same dates would
+  // say two different things. So the closed tickets are opened at today (what is wanted first: "what was closed today"), and leaving them takes the
+  // period off. The period can be cleared there to see them all; it is only set when the group is chosen, not every time the address is read.
   function selectTab(tab: TicketTab) {
     const p = tabToParams(tab);
-    update({ status: p.status ?? null, answered: p.answered ?? null });
+    const period: Record<string, string | null> = tab === 'closed' ? todayPeriod() : activeTab === 'closed' ? { from: null, to: null } : {};
+    update({ status: p.status ?? null, answered: p.answered ?? null, ...period });
   }
 
   function sortByColumn(key: string) {
@@ -86,6 +90,7 @@ export function useTicketListFilters({ userId, isEmployee }: { userId: string | 
     search: search || undefined,
     createdFrom: createdFrom ? (createdFromIso ?? undefined) : undefined,
     createdTo: createdTo ? (createdToIso ?? undefined) : undefined,
+    dateBy: activeTab === 'closed' ? 'closed' : undefined,
     sortBy: sortBy ?? undefined,
     sortDir,
   };

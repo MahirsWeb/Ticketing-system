@@ -230,6 +230,20 @@ public sealed class ApiWorld : IAsyncLifetime
         return new Actor(key, user.Id, email, role, branch, token);
     }
 
+    /// <summary>
+    /// A finished stretch of work by this person on the ticket, written straight into the database (long ago, so no report of any test counts it). A ticket cannot
+    /// be closed until some work time has been entered on it, so the tests that close one enter it first.
+    /// </summary>
+    public async Task LogWorkAsync(Guid ticketId, Actor worker)
+    {
+        var start = new DateTime(2019, 3, 1, 8, 0, 0, DateTimeKind.Utc);
+        await Db(async db =>
+        {
+            db.TicketWorkSessions.Add(new TicketWorkSession { TicketId = ticketId, UserId = worker.Id, StartedAtUtc = start, EndedAtUtc = start.AddHours(1) });
+            return await db.SaveChangesAsync();
+        });
+    }
+
     /// <summary>Forgets what the status middleware cached about this person (it re-checks an account at most every 20 seconds).</summary>
     public void ForgetCachedStatus(Actor actor) =>
         Factory.Services.GetRequiredService<Microsoft.Extensions.Caching.Memory.IMemoryCache>()

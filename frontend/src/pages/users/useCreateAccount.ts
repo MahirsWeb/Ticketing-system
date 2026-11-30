@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useCompanies, useDepartments, useSubBranches } from '../../api/lookupQueries';
 import { usersApi } from '../../api/users';
 import { messageOf } from '../../lib/messageOf';
-import type { CreatedUserResponse, UserRole } from '../../types';
+import type { CreatedUserResponse, UserBranchInput, UserRole } from '../../types';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 /**
@@ -19,6 +19,7 @@ export function useCreateAccount({ preselectedCompanyId, onCreated }: { preselec
   const [companyId, setCompanyId] = useState(preselectedCompanyId ?? '');
   const [departmentId, setDepartmentId] = useState('');
   const [subBranchId, setSubBranchId] = useState('');
+  const [extraBranches, setExtraBranches] = useState<UserBranchInput[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -57,7 +58,7 @@ export function useCreateAccount({ preselectedCompanyId, onCreated }: { preselec
     try {
       const created = needsCompany
         ? await usersApi.createClient(first, last, email.trim(), companyId)
-        : await usersApi.createEmployee(first, last, email.trim(), accountType, needsBranch ? departmentId : undefined, needsBranch ? subBranchId || undefined : undefined);
+        : await usersApi.createEmployee(first, last, email.trim(), accountType, needsBranch ? departmentId : undefined, needsBranch ? subBranchId || undefined : undefined, needsBranch ? extraBranches : undefined);
       onCreated(created);
       setFirstName('');
       setLastName('');
@@ -65,6 +66,7 @@ export function useCreateAccount({ preselectedCompanyId, onCreated }: { preselec
       setCompanyId('');
       setDepartmentId('');
       setSubBranchId('');
+      setExtraBranches([]);
     } catch (err) {
       setError(messageOf(err, t('createacc_createFail')));
     } finally {
@@ -73,7 +75,7 @@ export function useCreateAccount({ preselectedCompanyId, onCreated }: { preselec
   }
 
   return {
-    values: { firstName, lastName, email, accountType, companyId, departmentId, subBranchId },
+    values: { firstName, lastName, email, accountType, companyId, departmentId, subBranchId, extraBranches },
     set: {
       firstName: setFirstName,
       lastName: setLastName,
@@ -83,7 +85,9 @@ export function useCreateAccount({ preselectedCompanyId, onCreated }: { preselec
       department: (id: string) => {
         setDepartmentId(id);
         setSubBranchId('');
+        setExtraBranches((current) => current.filter((b) => b.departmentId !== id));
       },
+      extraBranches: setExtraBranches,
       subBranchId: setSubBranchId,
     },
     needsCompany,

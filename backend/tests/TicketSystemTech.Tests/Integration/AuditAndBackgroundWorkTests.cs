@@ -119,6 +119,7 @@ public class AuditAndBackgroundWorkTests : IAsyncLifetime
     public async Task Opening_closing_reopening_transferring_and_changing_the_status_of_a_ticket_are_all_recorded()
     {
         var ticket = await NewTicketAsync(TicketStatus.InProgress);
+        await _world.LogWorkAsync(ticket, _world.EmpA1);
 
         Assert.Equal(200, (await _world.Post(_world.EmpA1, $"/api/tickets/{ticket}/close", new { resolutionSummary = "done" })).Code);
         await AssertAuditedAsync(ticket, "TicketClosed", _world.EmpA1);
@@ -159,8 +160,8 @@ public class AuditAndBackgroundWorkTests : IAsyncLifetime
 
             Assert.Equal(200, (await _world.Post(_world.EmpA1, $"/api/tickets/{ticket}/assignees", new { userId = _world.EmpA2.Id })).Code);
             await AssertAuditedAsync(ticket, "TicketAssigneeAdded", _world.EmpA1);
-            Assert.Equal(200, (await _world.Send(_world.EmpA1, HttpMethod.Delete, $"/api/tickets/{ticket}/assignees/{_world.EmpA2.Id}")).Code);
-            await AssertAuditedAsync(ticket, "TicketAssigneeRemoved", _world.EmpA1);
+            Assert.Equal(200, (await _world.Send(_world.Admin, HttpMethod.Delete, $"/api/tickets/{ticket}/assignees/{_world.EmpA2.Id}")).Code); // only an administrator takes somebody off
+            await AssertAuditedAsync(ticket, "TicketAssigneeRemoved", _world.Admin);
         }
         finally
         {
@@ -274,6 +275,7 @@ public class AuditAndBackgroundWorkTests : IAsyncLifetime
     public async Task Closing_a_ticket_is_answered_at_once_even_when_the_AI_provider_takes_seconds_and_the_ticket_is_indexed_afterwards()
     {
         var ticket = await TicketReadyToCloseAsync();
+        await _world.LogWorkAsync(ticket, _world.EmpA1);
         _world.Factory.Embeddings.Delay = TimeSpan.FromSeconds(3);
         var started = DateTime.UtcNow;
 

@@ -94,7 +94,7 @@ public sealed class TicketCreationService : ITicketCreationService
         _db.Tickets.Add(ticket);
 
         // Ticket is routed to the branch the client picked — only that branch's staff are notified/emailed for triage.
-        var staff = await _db.Users.Where(u => u.Role == UserRole.Employee && u.IsActive && u.DepartmentId == department.Id).ToListAsync();
+        var staff = await _db.Users.Where(u => u.Role == UserRole.Employee && u.IsActive).WorkingIn(_db, department.Id).ToListAsync();
         var submitted = new NewTicketEvent(ticket, staff, client, company.Name);
         _db.Notifications.AddRange(_notifier.InApp(submitted));
         _db.EmailOutbox.AddRange(_notifier.Emails(submitted));
@@ -140,7 +140,7 @@ public sealed class TicketCreationService : ITicketCreationService
             return Outcome<TicketDetailDto>.Invalid("This client's company is not active.");
 
         // Non-admin staff can only route a ticket into their own branch; moving it elsewhere later requires an explicit transfer.
-        if (_currentUser.Role != UserRole.Admin && request.DepartmentId != _currentUser.DepartmentId)
+        if (_currentUser.Role != UserRole.Admin && !_currentUser.DepartmentIds.Contains(request.DepartmentId))
             return Outcome<TicketDetailDto>.Invalid("You can only open tickets into your own branch.");
         if (HtmlText.IsBlank(request.Description)) return Outcome<TicketDetailDto>.Invalid("Please describe the problem.");
 
@@ -151,9 +151,9 @@ public sealed class TicketCreationService : ITicketCreationService
         if (subBranchError is not null) return Outcome<TicketDetailDto>.Invalid(subBranchError);
 
         var assignee = await _db.Users.FirstOrDefaultAsync(u => u.Id == request.AssignedToUserId
-            && u.Role == UserRole.Employee && u.IsActive);
+            && (u.Role == UserRole.Employee || u.Role == UserRole.Admin) && u.IsActive);
         if (assignee is null) return Outcome<TicketDetailDto>.Invalid(TicketAssignment.NotAnAgent);
-        var assigneeError = TicketAssignment.Check(assignee.DepartmentId, assignee.SubBranchId, request.DepartmentId, request.SubBranchId);
+        var assigneeError = await _db.WhyNotAssignableAsync(assignee, request.DepartmentId, request.SubBranchId);
         if (assigneeError is not null) return Outcome<TicketDetailDto>.Invalid(assigneeError);
 
         var openedAtUtc = UtcNow;

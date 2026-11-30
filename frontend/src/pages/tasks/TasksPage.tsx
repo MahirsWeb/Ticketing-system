@@ -14,11 +14,13 @@ export default function TasksPage() {
   const { t } = useLanguage();
   const user = useAuthStore((s) => s.user);
   const isAdmin = user?.role === 'Admin';
-  const canManage = user?.role === 'Employee';
+  // An administrator can have tasks, run their timer and hand them on, like an employee.
+  const canManage = isAdmin || user?.role === 'Employee';
 
   const [statusFilter, setStatusFilter] = useState<WorkTaskStatus>('Pending');
   const [departmentFilter, setDepartmentFilter] = useState('');
-  const [mineOnly, setMineOnly] = useState(false);
+  // To begin with only one's own tasks are shown (the box can be unticked to see the branch's).
+  const [mineOnly, setMineOnly] = useState(true);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
@@ -50,7 +52,7 @@ export default function TasksPage() {
         </p>
       </div>
 
-      {(canManage || isAdmin) && <NewTaskForm isAdmin={isAdmin} />}
+      {canManage && <NewTaskForm isAdmin={isAdmin} />}
 
       <TaskFilters isAdmin={isAdmin} departmentId={departmentFilter} onDepartment={setDepartmentFilter} mineOnly={mineOnly} onMineOnly={setMineOnly} />
 

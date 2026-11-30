@@ -135,7 +135,7 @@ describe('the company page', () => {
       await user.click(ticketsTab());
 
       await screen.findByText('Printer ne radi');
-      expect(lastTicketParams()).toEqual({ companyId: 'c1', clientId: undefined, pageSize: 100 });
+      expect(lastTicketParams()).toEqual({ companyId: 'c1', clientId: undefined, pageSize: 100, sortBy: 'status', sortDir: 'asc' });
       expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['#', 'Title', 'Status', 'Priority', 'Client', 'Assigned to', 'Created']);
       expect(cellsOf(bodyRows()[0])).toEqual(['#100001', 'Printer ne radi', 'InProgress', 'High', 'Mia Marić', 'Amra Ahmetović', '10.03.2026 09:30']);
       expect(cellsOf(bodyRows()[1])[5]).toBe('—');
@@ -515,7 +515,7 @@ describe('the company page', () => {
       expect(screen.getByLabelText('Name')).toHaveValue('Beta');
       await user.click(ticketsTab());
       await screen.findByText('Tuđa firma');
-      expect(lastTicketParams()).toEqual({ companyId: 'c2', clientId: undefined, pageSize: 100 });
+      expect(lastTicketParams()).toEqual({ companyId: 'c2', clientId: undefined, pageSize: 100, sortBy: 'status', sortDir: 'asc' });
     });
 
     it('shows what was saved, without the spaces, when the editing is opened again', async () => {

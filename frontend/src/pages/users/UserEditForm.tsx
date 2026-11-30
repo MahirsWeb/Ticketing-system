@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { usersApi } from '../../api/users';
 import { useCompanies, useDepartments, useSubBranches } from '../../api/lookupQueries';
 import { Button, ErrorText, Field, Input, Label, Select } from '../../components/ui';
-import type { UserListItemDto, UserRole } from '../../types';
+import type { UserBranchInput, UserListItemDto, UserRole } from '../../types';
+import { ExtraBranchesField } from './ExtraBranchesField';
 import { useLanguage } from '../../i18n/LanguageContext';
 
 /**
@@ -20,6 +21,9 @@ export function UserEditForm({ user, onSaved, onCancel }: { user: UserListItemDt
   const [departmentId, setDepartmentId] = useState(user.departmentId ?? '');
   const [subBranchId, setSubBranchId] = useState(user.subBranchId ?? '');
   const [moveTickets, setMoveTickets] = useState(false);
+  const [extraBranches, setExtraBranches] = useState<UserBranchInput[]>(() =>
+    (user.extraBranches ?? []).map((b) => ({ departmentId: b.departmentId, subBranchId: b.subBranchId ?? undefined }))
+  );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -57,6 +61,7 @@ export function UserEditForm({ user, onSaved, onCancel }: { user: UserListItemDt
         departmentId: needsBranch ? departmentId : undefined,
         subBranchId: needsBranch ? subBranchId || undefined : undefined,
         moveTickets: companyChanged && moveTickets ? true : undefined,
+        extraBranches: needsBranch ? extraBranches.filter((b) => b.departmentId !== departmentId) : undefined,
       });
       onSaved();
     } catch (err: any) {
@@ -116,6 +121,8 @@ export function UserEditForm({ user, onSaved, onCancel }: { user: UserListItemDt
             onChange={(e) => {
               setDepartmentId(e.target.value);
               setSubBranchId('');
+              // The main branch is not one of the others as well.
+              setExtraBranches((current) => current.filter((b) => b.departmentId !== e.target.value));
             }}
           >
             <option value="">{t('newTicket_selectBranchOption')}</option>
@@ -140,6 +147,7 @@ export function UserEditForm({ user, onSaved, onCancel }: { user: UserListItemDt
           </Select>
         </Field>
       )}
+      {needsBranch && <ExtraBranchesField departments={departments} mainDepartmentId={departmentId} value={extraBranches} onChange={setExtraBranches} />}
       <div className="sm:col-span-2">
         <ErrorText>{error}</ErrorText>
         <div className="flex gap-2">

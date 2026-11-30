@@ -6,6 +6,7 @@ import { useWorkload } from '../../api/employeeReportQueries';
 import { useCompanies } from '../../api/lookupQueries';
 import { Combobox } from '../../components/Combobox';
 import { Button, Card, ErrorText, Select } from '../../components/ui';
+import { MonthInput } from '../../components/DateInput';
 import { useLanguage } from '../../i18n/LanguageContext';
 import { useAuthStore } from '../../store/authStore';
 import type { CompanyMonthlyAudience } from '../../types';
@@ -82,7 +83,7 @@ export function EvidenceTab() {
           </div>
           <label className="flex items-center gap-2 text-sm text-slate-700">
             {t('em_month')}
-            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900" />
+            <MonthInput label={t('em_month')} value={month} onChange={setMonth} />
           </label>
           <fieldset className="flex items-center gap-4 text-sm text-slate-700">
             <legend className="sr-only">{t('mr_version')}</legend>

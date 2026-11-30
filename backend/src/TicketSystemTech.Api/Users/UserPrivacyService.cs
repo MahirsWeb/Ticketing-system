@@ -203,7 +203,7 @@ public sealed class UserPrivacyService : IUserPrivacyService
 
         var avatar = user.ProfilePictureUrl;
         var formerName = $"{user.FirstName} {user.LastName}".Trim();
-        var wasEmployee = user.Role == UserRole.Employee;
+        var wasEmployee = user.Role is UserRole.Employee or UserRole.Admin; // both can be on tickets and tasks
         var placeholder = $"anonymized-{Guid.NewGuid():N}{AnonymizedDomain}";
 
         _db.Audit(_currentUser.UserId, "UserAnonymized", nameof(ApplicationUser), user.Id, $"Role of target: {user.Role}");

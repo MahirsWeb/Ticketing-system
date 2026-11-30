@@ -1,17 +1,20 @@
 using Microsoft.EntityFrameworkCore;
 using TicketSystemTech.Api.Contracts;
 using TicketSystemTech.Api.Services;
+using TicketSystemTech.Application.Common;
 using TicketSystemTech.Application.Common.Interfaces;
 using TicketSystemTech.Domain.Entities;
 using TicketSystemTech.Domain.Enums;
 using TicketSystemTech.Infrastructure.Persistence;
+using TicketSystemTech.Infrastructure.Services;
 
 namespace TicketSystemTech.Api.Tickets;
 
 /// <summary>What the ticket list asks for. Every field is optional; a client sees only their own tickets and an employee only their branch's whatever is asked.</summary>
 public sealed record TicketListFilter(
     string? Status, Guid? CompanyId, Guid? ClientId, Guid? AssignedToUserId, Guid? DepartmentId, Guid? SubBranchId,
-    string? Search, string? SortBy, string? SortDir, DateTime? CreatedFrom, DateTime? CreatedTo, bool AnsweredOnly, int Page, int PageSize);
+    string? Search, string? SortBy, string? SortDir, DateTime? CreatedFrom, DateTime? CreatedTo, bool AnsweredOnly, int Page, int PageSize,
+    string? DateBy = null);
 
 /// <summary>Reading tickets: the list, the counts, one ticket in full. Nothing here changes anything.</summary>
 public interface ITicketQueries
@@ -50,7 +53,9 @@ public sealed class TicketQueries : ITicketQueries
 
     public async Task<PagedResult<TicketListItem>> ListAsync(TicketListFilter filter, CancellationToken ct = default)
     {
-        var (status, companyId, clientId, assignedToUserId, departmentId, subBranchId, search, sortBy, sortDir, createdFrom, createdTo, answeredOnly, page, pageSize) = filter;
+        var (status, companyId, clientId, assignedToUserId, departmentId, subBranchId, search, sortBy, sortDir, createdFrom, createdTo, answeredOnly, page, pageSize, dateBy) = filter;
+        // The period is of the day the ticket was made, unless the list is of closed tickets: then it is of the day they were closed ("closed today").
+        var byClosing = string.Equals(dateBy, "closed", StringComparison.OrdinalIgnoreCase);
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 100);
 
@@ -60,8 +65,8 @@ public sealed class TicketQueries : ITicketQueries
         {
             UserRole.Client => query.Where(t => t.ClientId == _currentUser.UserId),
             UserRole.Admin => query, // Admin sees everything across all branches
-            // Branches are isolated, strictly: an employee sees only their own branch's tickets (a ticket without a branch is Admin's alone).
-            _ => query.Where(t => t.DepartmentId == _currentUser.DepartmentId)
+            // Branches are isolated, strictly: an employee sees only the tickets of the branches they work in (a ticket without a branch is Admin's alone).
+            _ => query.InBranches(_currentUser.DepartmentIds)
         };
 
         var statuses = ParseStatuses(status);
@@ -74,8 +79,16 @@ public sealed class TicketQueries : ITicketQueries
         if (subBranchId.HasValue) query = query.Where(t => t.SubBranchId == subBranchId.Value);
         if (!string.IsNullOrWhiteSpace(search))
             query = query.Where(t => t.TicketNumber.Contains(search) || t.Title.Contains(search));
-        if (createdFrom.HasValue) query = query.Where(t => t.CreatedAt >= createdFrom.Value);
-        if (createdTo.HasValue) query = query.Where(t => t.CreatedAt <= createdTo.Value);
+        if (byClosing)
+        {
+            if (createdFrom.HasValue) query = query.Where(t => t.ClosedAtUtc >= createdFrom.Value);
+            if (createdTo.HasValue) query = query.Where(t => t.ClosedAtUtc <= createdTo.Value);
+        }
+        else
+        {
+            if (createdFrom.HasValue) query = query.Where(t => t.CreatedAt >= createdFrom.Value);
+            if (createdTo.HasValue) query = query.Where(t => t.CreatedAt <= createdTo.Value);
+        }
         if (answeredOnly)
         {
             // "Answered" = an open (never Closed/New) ticket that a staff member has already replied to —
@@ -95,12 +108,23 @@ public sealed class TicketQueries : ITicketQueries
                 ? query.OrderByDescending(t => t.TicketNumber.Length).ThenByDescending(t => t.TicketNumber)
                 : query.OrderBy(t => t.TicketNumber.Length).ThenBy(t => t.TicketNumber),
             "title" => desc ? query.OrderByDescending(t => t.Title) : query.OrderBy(t => t.Title),
-            "status" => desc ? query.OrderByDescending(t => t.Status) : query.OrderBy(t => t.Status),
+            // The statuses are in the order of the work (new, open, in progress, resolved, closed); within one the newest is first, so a page is always the same page.
+            "status" => desc ? query.OrderByDescending(t => t.Status).ThenByDescending(t => t.CreatedAt) : query.OrderBy(t => t.Status).ThenByDescending(t => t.CreatedAt),
             "priority" => desc ? query.OrderByDescending(t => t.Priority) : query.OrderBy(t => t.Priority),
             "duedate" => desc ? query.OrderByDescending(t => t.DueDateUtc) : query.OrderBy(t => t.DueDateUtc),
             "createdat" => desc ? query.OrderByDescending(t => t.CreatedAt) : query.OrderBy(t => t.CreatedAt),
             "branch" => desc ? query.OrderByDescending(t => t.Department!.Name) : query.OrderBy(t => t.Department!.Name),
             "company" => desc ? query.OrderByDescending(t => t.Company!.Name) : query.OrderBy(t => t.Company!.Name),
+            "closedat" => desc ? query.OrderByDescending(t => t.ClosedAtUtc) : query.OrderBy(t => t.ClosedAtUtc),
+            // By the person's name as it is shown ("First Last"); a ticket nobody has is at the end when ascending (a missing name sorts first, so it is put after).
+            "client" => desc
+                ? query.OrderByDescending(t => _db.Users.Where(u => u.Id == t.ClientId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault())
+                : query.OrderBy(t => _db.Users.Where(u => u.Id == t.ClientId).Select(u => u.FirstName + " " + u.LastName).FirstOrDefault()),
+            "assigned" => desc
+                ? query.OrderByDescending(t => t.Assignees.Any(a => a.IsPrimary)).ThenByDescending(t => t.Assignees.Where(a => a.IsPrimary)
+                    .Join(_db.Users, a => a.UserId, u => u.Id, (a, u) => u.FirstName + " " + u.LastName).FirstOrDefault())
+                : query.OrderByDescending(t => t.Assignees.Any(a => a.IsPrimary)).ThenBy(t => t.Assignees.Where(a => a.IsPrimary)
+                    .Join(_db.Users, a => a.UserId, u => u.Id, (a, u) => u.FirstName + " " + u.LastName).FirstOrDefault()),
             // Default: most urgent first (Emergency, High, Medium, Low), then newest created first.
             _ => query.OrderBy(t => t.Priority).ThenByDescending(t => t.CreatedAt)
         };
@@ -127,7 +151,8 @@ public sealed class TicketQueries : ITicketQueries
 
         var userIds = page_.SelectMany(t => new[] { t.ClientId, t.AssignedToUserId }).Where(id => id.HasValue).Select(id => id!.Value)
             .Concat(page_.Select(t => t.ClientId)).Distinct().ToList();
-        var users = await _db.Users.Where(u => userIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.FirstName + " " + u.LastName, ct);
+        var users = (await _db.Users.Where(u => userIds.Contains(u.Id)).Select(u => new { u.Id, u.FirstName, u.LastName, u.Role }).ToListAsync(ct))
+            .ToDictionary(u => u.Id, u => PersonName.Of(u.FirstName, u.LastName, u.Role));
         var companyIds = page_.Select(t => t.CompanyId).Distinct().ToList();
         var companies = await _db.Companies.Where(c => companyIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
         var departmentIds = page_.Where(t => t.DepartmentId.HasValue).Select(t => t.DepartmentId!.Value).Distinct().ToList();
@@ -160,7 +185,7 @@ public sealed class TicketQueries : ITicketQueries
         {
             UserRole.Client => query.Where(t => t.ClientId == _currentUser.UserId),
             UserRole.Admin => query,
-            _ => query.Where(t => t.DepartmentId == _currentUser.DepartmentId)
+            _ => query.InBranches(_currentUser.DepartmentIds)
         };
 
         var byStatus = await query.GroupBy(t => t.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
@@ -203,7 +228,8 @@ public sealed class TicketQueries : ITicketQueries
         var message = await _db.TicketMessages.AsNoTracking().FirstAsync(m => m.Id == messageId, ct);
         var author = await _db.Users.AsNoTracking().FirstAsync(u => u.Id == message.AuthorId, ct);
         return new TicketMessageDto(message.Id, message.Type.ToString(), message.BodyHtml, message.AuthorId,
-            $"{author.FirstName} {author.LastName}", message.CreatedAt, new List<TicketAttachmentDto>());
+            PersonName.Of(author.FirstName, author.LastName, author.Role), message.CreatedAt, new List<TicketAttachmentDto>(),
+            message.EditedAtUtc, TicketMessageRules.MayEdit(message, author, _currentUser, closedTicket: false));
     }
 
     /// <summary>The link handed to the browser is a signed, expiring download URL — never the raw storage path.</summary>
@@ -247,11 +273,13 @@ public sealed class TicketQueries : ITicketQueries
         var users = await _db.Users.Where(u => relevantUserIds.Contains(u.Id))
             .ToDictionaryAsync(u => u.Id, u => u, ct);
 
-        string NameOf(Guid userId) => users.TryGetValue(userId, out var u) ? $"{u.FirstName} {u.LastName}" : "";
+        string NameOf(Guid userId) => users.TryGetValue(userId, out var u) ? PersonName.Of(u.FirstName, u.LastName, u.Role) : "";
 
         var messageDtos = messages.Select(m => new TicketMessageDto(
             m.Id, m.Type.ToString(), _html.Sanitize(m.BodyHtml), m.AuthorId, NameOf(m.AuthorId), m.CreatedAt,
-            m.Attachments.Select(ToAttachmentDto).ToList()
+            m.Attachments.Select(ToAttachmentDto).ToList(),
+            m.EditedAtUtc,
+            users.TryGetValue(m.AuthorId, out var messageAuthor) && TicketMessageRules.MayEdit(m, messageAuthor, _currentUser, t.Status == TicketStatus.Closed)
         )).ToList();
 
         // A file attached to the ticket itself (not to a message) is whatever staff put there, internal papers included: a client sees only

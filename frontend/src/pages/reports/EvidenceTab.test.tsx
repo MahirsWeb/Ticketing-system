@@ -66,7 +66,8 @@ async function chooseCompany(user: ReturnType<typeof userEvent.setup>, name = 'A
 // The form of the monthly report: the work sheet below it has a month and a download button of its own.
 const form = () => screen.getByRole('heading', { name: 'Monthly report of the company' }).closest('div')!.parentElement as HTMLElement;
 
-const previousMonth = () => format(subMonths(new Date(), 1), 'yyyy-MM');
+// The month is written month first, then the year, the same on every computer.
+const previousMonth = () => format(subMonths(new Date(), 1), 'MM.yyyy');
 
 describe('the reports page: the Records tab', () => {
   it('needs a company before a report can be made, and starts from the month before this one', async () => {
@@ -85,7 +86,7 @@ describe('the reports page: the Records tab', () => {
     await chooseCompany(user);
     const month = within(form()).getByLabelText('Month') as HTMLInputElement;
     await user.clear(month);
-    await user.type(month, '2026-03');
+    await user.type(month, '03.2026');
 
     await user.click(screen.getByRole('button', { name: 'Show the report' }));
 
@@ -167,7 +168,7 @@ describe('the reports page: the Records tab', () => {
     await user.click(within(form()).getByRole('button', { name: /Download/ }));
 
     await waitFor(() => {
-      const [year, month] = previousMonth().split('-').map(Number);
+      const [month, year] = previousMonth().split('.').map(Number);
       expect(vi.mocked(documentsApi.monthlyXlsx)).toHaveBeenCalledWith({ companyId: 'c2', year, month, audience: 'client', includeHours: true });
     });
     await user.click(screen.getByRole('button', { name: 'Show the report' }));
@@ -201,7 +202,7 @@ describe('the reports page: the Records tab', () => {
     await user.selectOptions(select, 'e1');
     const month = within(sheet).getByLabelText('Month') as HTMLInputElement;
     await user.clear(month);
-    await user.type(month, '2026-03');
+    await user.type(month, '03.2026');
     await user.click(within(sheet).getByRole('button', { name: /Download/ }));
 
     await waitFor(() => expect(vi.mocked(employeeReportsApi.timesheet)).toHaveBeenCalledWith({ userId: 'e1', year: 2026, month: 3 }));

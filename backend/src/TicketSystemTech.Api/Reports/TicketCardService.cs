@@ -75,7 +75,8 @@ public sealed class TicketCardService : ITicketCardService
             if (TicketAuditDetails.RemovedUser(row.Details) is { } removed) ids.Add(removed);
             if (TicketAuditDetails.OpenedAssignee(row.Details) is { } opened) ids.Add(opened);
         }
-        var people = (await _db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, Name = u.FirstName + " " + u.LastName, u.Role }).ToListAsync(ct))
+        var people = (await _db.Users.AsNoTracking().Where(u => ids.Contains(u.Id)).Select(u => new { u.Id, u.FirstName, u.LastName, u.Role }).ToListAsync(ct))
+            .Select(u => new { u.Id, Name = TicketSystemTech.Application.Common.PersonName.Of(u.FirstName, u.LastName, u.Role), u.Role })
             .ToDictionary(u => u.Id);
         string? Name(Guid? id) => id is { } k && people.TryGetValue(k, out var p) ? p.Name : null;
         var departments = await _db.Departments.AsNoTracking().ToDictionaryAsync(d => d.Id, d => d.Name, ct);
